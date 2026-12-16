@@ -2,7 +2,7 @@ import { randomInt } from 'crypto';
 import { RULES } from './rules';
 
 export type Card = { id: number; c: string; v: string };
-export type Player = { id: string; name: string; hand: Card[]; out: boolean };
+export type Player = { id: string; name: string; avatar: number; hand: Card[]; out: boolean };
 const COLORS = ['r', 'y', 'g', 'b'];
 
 function shuffle<T>(a: T[]): T[] {
@@ -27,7 +27,7 @@ export class Game {
   winner: string | null = null;
   log: string[] = [];
 
-  constructor(seats: { id: string; name: string }[]) {
+  constructor(seats: { id: string; name: string; avatar: number }[]) {
     let id = 0;
     const add = (c: string, v: string, n: number) => {
       for (let i = 0; i < n; i++) {
@@ -37,7 +37,7 @@ export class Game {
     COLORS.forEach(c => Object.entries(RULES.perColor).forEach(([v, n]) => add(c, v, n)));
     Object.entries(RULES.wilds).forEach(([v, n]) => add('w', v, n));
     shuffle(this.deck);
-    this.players = seats.map(s => ({ id: s.id, name: s.name, out: false, hand: this.deck.splice(0, RULES.handSize) }));
+    this.players = seats.map(s => ({ id: s.id, name: s.name, avatar: s.avatar, out: false, hand: this.deck.splice(0, RULES.handSize) }));
     const first = this.deck.findIndex(c => /^[1-689]$/.test(c.v));
     this.pile.push(...this.deck.splice(first, 1));
     this.color = this.pile[0].c;
@@ -254,7 +254,7 @@ export class Game {
     return {
       you: pid, hand: me.hand,
       playable: mine && !this.roulette ? me.hand.filter(c => this.playable(c)).map(c => c.id) : [],
-      players: this.players.map(p => ({ id: p.id, name: p.name, n: p.hand.length, out: p.out })),
+      players: this.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, n: p.hand.length, out: p.out })),
       turn: this.current.id, dir: this.dir, top: this.top, under: this.pile.slice(-5, -1), color: this.color, pending: this.pending,
       roulette: this.roulette, mustPlay: this.must !== null, winner: this.winner, log: this.log.slice(-3),
     };

@@ -6,7 +6,7 @@ import path from 'path';
 import { Game } from './engine';
 import { RULES } from './rules';
 
-type Seat = { id: string; token: string; name: string; ready: boolean; sid: string | null; timer?: NodeJS.Timeout };
+type Seat = { id: string; token: string; name: string; avatar: number; ready: boolean; sid: string | null; timer?: NodeJS.Timeout };
 type Room = { id: string; max: number; seats: Seat[]; game?: Game };
 
 const PORT = Number(process.env.PORT || 3000);
@@ -22,6 +22,11 @@ const rooms = new Map<string, Room>();
 const list = () => [...rooms.values()].map(r => ({
   id: r.id, host: r.seats[0]?.name, n: r.seats.length, max: r.max, started: !!r.game,
 }));
+const AVATARS = 10;
+const cleanAvatar = (v: unknown) => {
+  const n = Math.floor(Number(v));
+  return n >= 0 && n < AVATARS ? n : 0;
+};
 const lobbyUpdate = () => io.emit('rooms', list());
 
 function sync(room: Room) {
@@ -34,7 +39,7 @@ function sync(room: Room) {
     } else {
       io.to(s.sid).emit('lobby', {
         you: s.id, max: room.max, room: room.id, host: room.seats[0].id,
-        players: room.seats.map(p => ({ id: p.id, name: p.name, ready: p.ready })),
+        players: room.seats.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, ready: p.ready })),
       });
     }
   }
@@ -94,7 +99,7 @@ io.on('connection', (socket: Socket) => {
     return room;
   };
 
-  const join = (r: Room | undefined, raw: unknown) => {
+  const join = (r: Room | undefined, raw: unknown, avatar?: unknown) => {
     const name = String(raw ?? '').trim().slice(0, 16);
     if (active()) {
       throw new Error('You are already in a room');
@@ -106,7 +111,7 @@ io.on('connection', (socket: Socket) => {
       throw new Error('That room is not available');
     }
     room = r;
-    seat = { id: randomUUID().slice(0, 8), token: randomUUID(), name, ready: false, sid: socket.id };
+    seat = { id: randomUUID().slice(0, 8), token: randomUUID(), name, avatar: cleanAvatar(avatar), ready: false, sid: socket.id };
     r.seats.push(seat);
     rooms.set(r.id, r);
     socket.emit('joined', seat.token);
@@ -122,11 +127,11 @@ io.on('connection', (socket: Socket) => {
     return { id: randomUUID().slice(0, 8), max: n, seats: [] };
   };
 
-  on('create', d => join(fresh(d.max), d.name));
-  on('join', d => join(rooms.get(String(d.room)), d.name));
+  on('create', d => join(fresh(d.max), d.name, d.avatar));
+  on('join', d => join(rooms.get(String(d.room)), d.name, d.avatar));
   on('random', d => {
     const open = [...rooms.values()].filter(r => !r.game && r.seats.length < r.max);
-    join(open[Math.floor(Math.random() * open.length)] ?? fresh(4), d.name);
+    join(open[Math.floor(Math.random() * open.length)] ?? fresh(4), d.name, d.avatar);
   });
   on('rejoin', d => {
     for (const r of rooms.values()) {
@@ -177,13 +182,19 @@ io.on('connection', (socket: Socket) => {
   });
   on('rename', d => {
     const name = String(d.name ?? '').trim().slice(0, 16);
-    if (!active() || !name) {
+    if (!active()) {
       return;
     }
-    seat!.name = name;
+    if (name) {
+      seat!.name = name;
+    }
+    if (d.avatar !== undefined) {
+      seat!.avatar = cleanAvatar(d.avatar);
+    }
     const player = room!.game?.players.find(p => p.id === seat!.id);
     if (player) {
-      player.name = name;
+      player.name = seat!.name;
+      player.avatar = seat!.avatar;
     }
     sync(room!);
     lobbyUpdate();

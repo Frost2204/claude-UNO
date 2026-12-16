@@ -28,18 +28,39 @@ button.quiet{background:#fff;box-shadow:none}
 #edit{position:fixed;top:8px;right:8px;width:auto;padding:7px 10px;font-size:13px;z-index:5}
 #edit[hidden]{display:none}
 #rename{z-index:8}
-#toast{top:48px;pointer-events:none}
+#toast{top:8px;pointer-events:auto;cursor:grab;touch-action:none;user-select:none;max-width:min(92vw,520px);font-size:14px;z-index:20}
+#toast.drag{cursor:grabbing}
+#toast::before{content:'⠿ ';opacity:.6}
+.avatars{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:min(320px,80vw)}
+.avatars img{width:100%;aspect-ratio:1;border-radius:50%;border:3px solid transparent;cursor:pointer;box-sizing:border-box;background:#fff2;transition:transform .12s}
+.avatars img:hover{transform:scale(1.08)}
+.avatars img.sel{border-color:#ffd23f;box-shadow:0 0 0 3px #ffd23f66;transform:scale(1.08)}
+.sheet .avatars{width:100%}
+.sheet .avatars img{background:#eee}
+.hint{margin:0;font-size:13px;opacity:.8;text-align:center}
+.seat{display:flex;align-items:center;gap:10px}
+.seat img{width:34px;height:34px;border-radius:50%;flex:none}
+#snd{position:fixed;top:8px;left:8px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
+#sndpanel{position:fixed;top:46px;left:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;width:210px;box-shadow:0 6px 20px #0008}
+#sndpanel[hidden]{display:none}
+#sndpanel label{font-weight:700;font-size:13px;display:flex;justify-content:space-between}
+#sndpanel input[type=range]{width:100%;padding:0;accent-color:#ffb703}
+#sndpanel button{width:100%;padding:7px}
+
 </style></head><body>
 <div id="game"></div>
 <div id="menu" class="panel"><h1>NO MERCY</h1>
 <input id="name" maxlength="16" placeholder="Display name" aria-label="Display name">
+<p class="hint">Choose your icon</p><div id="avatars" class="avatars"></div>
 <select id="max" aria-label="Player limit"><option value="2">2 players</option><option value="3">3 players</option><option value="4" selected>4 players</option><option value="5">5 players</option><option value="6">6 players</option></select>
 <button id="create">Create room</button><button id="random">Join random room</button>
 <h3>Public rooms</h3><div id="rooms"></div></div>
 <div id="lobby" class="panel" hidden></div>
 <div id="modal" class="panel" hidden></div>
-<button id="edit" hidden>✎ Name</button>
-<div id="rename" class="panel" hidden><div class="sheet"><h2>Change your name</h2><input id="newname" maxlength="16" aria-label="New name"><button id="save">Save name</button><button id="cancel" class="quiet">Cancel</button></div></div>
+<button id="edit" hidden>✎ Profile</button>
+<div id="rename" class="panel" hidden><div class="sheet"><h2>Your profile</h2><input id="newname" maxlength="16" aria-label="New name"><p class="hint">Icon</p><div id="newavatars" class="avatars"></div><button id="save">Save</button><button id="cancel" class="quiet">Cancel</button></div></div>
+<button id="snd" aria-label="Sound settings">🔊</button>
+<div id="sndpanel" hidden><label>Sound volume <span id="volnum">70</span></label><input id="vol" type="range" min="0" max="100" step="1" aria-label="Sound effects volume"><button id="mute" class="quiet">Mute</button></div>
 <div id="toast" role="status"></div>
 <script src="/phaser.js"></script><script src="/socket.io/socket.io.js"></script><script src="/game.js"></script>
 </body></html>
