@@ -167,6 +167,15 @@ export class Game {
       this.pending += value;
       this.minStack = value;
     }
+    if (card.v === 'w4r' && this.alive().length === 2) {
+      // with 2 players the reverse works like a skip: the other player takes the penalty and it is my turn again
+      const foe = this.alive().find(p => p !== me)!;
+      this.log.push(`${foe.name} draws ${this.pending}`);
+      this.give(foe, this.pending);
+      this.pending = 0;
+      this.minStack = 0;
+      steps = 0;
+    }
     if (swapping && other) {
       [me.hand, other.hand] = [other.hand, me.hand];
       this.log.push(`${me.name} swapped hands with ${other.name}`);
@@ -188,7 +197,7 @@ export class Game {
   }
 
   // Draws ONE card from the deck. It can be any card. If it can be played, the player may play it
-  // or keep it and pass (see pass()). If it cannot be played, the player draws again.
+  // or keep it and pass (see pass()). If it cannot be played, the turn simply ends.
   draw(pid: string) {
     this.check(pid);
     const me = this.current;
@@ -226,6 +235,8 @@ export class Game {
     }
     if (this.playable(c)) {
       this.must = c.id; // play it now or keep it and pass
+    } else {
+      this.advance(); // not playable: the turn ends (normal UNO: one draw per turn)
     }
   }
 
@@ -344,7 +355,7 @@ export class Game {
       playable: mine && !this.roulette ? me.hand.filter(c => this.playable(c)).map(c => c.id) : [],
       players: this.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, wins: p.wins, bot: p.bot ?? null, uno: p.uno && p.hand.length <= 2, n: p.hand.length, out: p.out })),
       turn: this.current.id, dir: this.dir, top: this.top, under: this.pile.slice(-5, -1), color: this.color, pending: this.pending,
-      vulnerable: this.vulnerable, roulette: this.roulette, mustPlay: this.must !== null, winner: this.winner, log: this.log.slice(-5),
+      vulnerable: this.vulnerable, roulette: this.roulette, mustPlay: this.must !== null, winner: this.winner, log: this.log,
     };
   }
 }

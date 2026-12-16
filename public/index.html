@@ -28,12 +28,22 @@ button.quiet{background:#fff;box-shadow:none}
 #edit{position:fixed;top:8px;right:8px;width:auto;padding:7px 10px;font-size:13px;z-index:5}
 #edit[hidden]{display:none}
 #rename{z-index:8}
-#toast{position:fixed;top:56px;left:50%;transform:translateX(-50%);width:min(92vw,380px);background:#0b0a1fed;color:#fff;border:1px solid #ffffff33;border-radius:12px;overflow:hidden;box-shadow:0 8px 22px #0009;text-align:left;cursor:grab;touch-action:none;user-select:none;z-index:20}
+#toast{position:fixed;top:56px;left:50%;transform:translateX(-50%);max-width:min(92vw,380px);background:#0b0a1fed;color:#fff;border-radius:10px;padding:7px 14px;font-size:14px;font-weight:700;text-align:center;z-index:20;pointer-events:none;box-shadow:0 6px 18px #0008}
 #toast:empty{display:none}
-#toast.drag{cursor:grabbing}
-#toast .grip{display:flex;justify-content:space-between;gap:10px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.7;padding:6px 12px;background:#ffffff14}
-#toast .ln{padding:6px 12px;font-size:14px;line-height:1.3;opacity:.62;overflow-wrap:anywhere;border-top:1px solid #ffffff12}
-#toast .ln:last-child{opacity:1;font-weight:700;color:var(--accent)}
+#logbtn{position:fixed;top:84px;right:8px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
+#histbtn{position:fixed;top:46px;left:8px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
+#logbtn[hidden],#histbtn[hidden]{display:none}
+#logbtn.off{opacity:.65}
+#logpanel{position:fixed;top:122px;right:8px;width:min(46vw,230px);z-index:6;background:#0b0a1fd0;color:#fff;border-radius:10px;padding:4px 0;pointer-events:none;font-size:12.5px;line-height:1.3}
+#logpanel[hidden]{display:none}
+#logpanel div{padding:3px 10px;opacity:.6;overflow-wrap:anywhere}
+#logpanel div:last-child{opacity:1;font-weight:700;color:var(--accent)}
+#histpanel{position:fixed;top:84px;left:8px;z-index:21;width:min(92vw,330px);max-height:calc(100vh - 100px);display:flex;flex-direction:column;background:#fff;color:#17143a;border-radius:12px;box-shadow:0 6px 20px #0008;overflow:hidden}
+#histpanel[hidden]{display:none}
+#histpanel h3{margin:0;padding:10px 14px;font-size:15px;background:#f4f2ff;display:flex;justify-content:space-between}
+#histpanel .list{overflow:auto;padding:4px 0}
+#histpanel .list div{padding:5px 14px;font-size:13.5px;border-bottom:1px solid #0000000d;overflow-wrap:anywhere}
+#histpanel .list div b{opacity:.45;margin-right:6px;font-weight:700}
 #turnbar{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:19;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 230px);padding:5px 16px 5px 6px;border-radius:999px;background:#0b0a1fe0;color:#fff;font-weight:800;font-size:15px;border:2px solid #ffffff44;white-space:nowrap;box-shadow:0 4px 14px #0008}
 #turnbar img{width:30px;height:30px;border-radius:50%;flex:none;background:#fff3}
 #turnbar span{overflow:hidden;text-overflow:ellipsis}
@@ -51,7 +61,7 @@ button.quiet{background:#fff;box-shadow:none}
 .seat img{width:34px;height:34px;border-radius:50%;flex:none}
 #snd{position:fixed;top:8px;left:8px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
 #theme{position:fixed;top:8px;left:56px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
-#themepanel{position:fixed;top:46px;left:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px;width:236px;max-height:calc(100vh - 60px);overflow:auto;box-shadow:0 6px 20px #0008}
+#themepanel{position:fixed;top:84px;left:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px;width:236px;max-height:calc(100vh - 100px);overflow:auto;box-shadow:0 6px 20px #0008}
 #themepanel[hidden]{display:none}
 #themepanel h3{margin:0 0 4px;text-align:center;font-size:15px}
 #themepanel button.pal{display:flex;align-items:center;gap:10px;width:100%;padding:7px 9px;background:#f4f2ff;box-shadow:none;border:2px solid transparent;text-align:left;font-size:14px;color:#17143a}
@@ -78,7 +88,7 @@ button.quiet{background:#fff;box-shadow:none}
 #catch{width:auto;background:linear-gradient(#ffb347,#ff7b00);color:#220;box-shadow:0 3px 0 #8a4200;animation:pulse .5s ease-in-out infinite}
 @keyframes pulse{50%{transform:scale(1.12)}}
 #unobar[hidden],#uno[hidden],#catch[hidden],#wins[hidden],#winspanel[hidden]{display:none}
-#sndpanel{position:fixed;top:46px;left:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;width:210px;box-shadow:0 6px 20px #0008}
+#sndpanel{position:fixed;top:84px;left:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;width:210px;box-shadow:0 6px 20px #0008}
 #sndpanel[hidden]{display:none}
 #sndpanel label{font-weight:700;font-size:13px;display:flex;justify-content:space-between}
 #sndpanel input[type=range]{width:100%;padding:0;accent-color:#ffb703}
@@ -106,5 +116,7 @@ button.quiet{background:#fff;box-shadow:none}
 <div id="unobar" hidden><button id="catch" hidden>Catch!</button><button id="uno" hidden>UNO!</button></div>
 <div id="sndpanel" hidden><label>Sound volume <span id="volnum">70</span></label><input id="vol" type="range" min="0" max="100" step="1" aria-label="Sound effects volume"><button id="mute" class="quiet">Mute</button></div>
 <div id="toast" role="status"></div>
+<button id="histbtn" hidden aria-label="All moves so far">🕘 History</button><div id="histpanel" hidden></div>
+<button id="logbtn" hidden aria-label="Show or hide the live log">📜 Log</button><div id="logpanel" hidden></div>
 <script src="/phaser.js"></script><script src="/socket.io/socket.io.js"></script><script src="/game.js"></script>
 </body></html>

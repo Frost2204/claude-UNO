@@ -70,6 +70,7 @@ function buildThemePanel() {
 applyTheme();
 $('theme').onclick = () => {
   $('sndpanel').hidden = true;
+  $('histpanel').hidden = true;
   buildThemePanel();
   $('themepanel').hidden = !$('themepanel').hidden;
 };
@@ -123,7 +124,7 @@ function syncSoundUi() {
   $('mute').textContent = Sound.muted ? 'Unmute' : 'Mute';
   $('snd').textContent = Sound.muted || !Sound.vol ? '🔇' : '🔊';
 }
-$('snd').onclick = () => { $('themepanel').hidden = true; $('sndpanel').hidden = !$('sndpanel').hidden; };
+$('snd').onclick = () => { $('themepanel').hidden = true; $('histpanel').hidden = true; $('sndpanel').hidden = !$('sndpanel').hidden; };
 $('vol').oninput = e => {
   Sound.setVol(Number(e.target.value));
   if (Sound.muted && Sound.vol) {
@@ -167,49 +168,6 @@ $('name').value = store.get('name', '');
 $('name').addEventListener('input', () => store.set('name', $('name').value));
 const me = () => ({ name: $('name').value, avatar: myAvatar });
 
-// ---------- game log: one event per line, drag to move, tap to dismiss ----------
-(() => {
-  const t = $('toast');
-  let start = null, moved = false;
-  t.addEventListener('pointerdown', e => {
-    const r = t.getBoundingClientRect();
-    start = { dx: e.clientX - r.left, dy: e.clientY - r.top, x: e.clientX, y: e.clientY };
-    moved = false;
-    toastHeld = true;
-    t.classList.add('drag');
-    t.setPointerCapture(e.pointerId);
-  });
-  t.addEventListener('pointermove', e => {
-    if (!start) { return; }
-    if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) { return; }
-    if (!moved) {
-      const r = t.getBoundingClientRect();
-      t.style.transform = 'none';
-      t.style.left = r.left + 'px';
-      t.style.top = r.top + 'px';
-    }
-    moved = true;
-    const x = Math.min(innerWidth - t.offsetWidth, Math.max(0, e.clientX - start.dx));
-    const y = Math.min(innerHeight - t.offsetHeight, Math.max(0, e.clientY - start.dy));
-    t.style.left = x + 'px';
-    t.style.top = y + 'px';
-  });
-  const end = () => {
-    if (!start) { return; }
-    start = null;
-    toastHeld = false;
-    t.classList.remove('drag');
-    clearTimeout(toastTimer);
-    if (!moved) {
-      t.textContent = ''; // a tap closes it
-    } else {
-      toastTimer = setTimeout(() => t.textContent = '', 3500);
-    }
-  };
-  t.addEventListener('pointerup', end);
-  t.addEventListener('pointercancel', end);
-})();
-
 function button(parent, text, fn) {
   const b = document.createElement('button');
   b.textContent = text;
@@ -223,25 +181,61 @@ function show(id) {
   }
   $('modal').hidden = true;
 }
-const LOG_ICON = [[/played/, '🃏'], [/draws|drew|took/, '📥'], [/UNO|caught/, '🔔'], [/swapped|passed around/, '🔄'], [/out \(/, '❌'], [/skip|kept/, '⏭️']];
+const LOG_ICON = [[/played/, '🃏'], [/draws|drew|took/, '📥'], [/UNO|caught/, '🔔'], [/swapped|passed around/, '🔄'], [/out \(/, '❌'], [/skip|kept|passed/, '⏭️']];
+const logLine = l => `${(LOG_ICON.find(([re]) => re.test(l)) || [0, '•'])[1]} ${l}`;
 function toast(text) {
   const t = $('toast');
-  const lines = (Array.isArray(text) ? text : [text]).filter(Boolean);
-  t.textContent = '';
+  t.textContent = text;
   clearTimeout(toastTimer);
-  if (!lines.length) { return; }
-  add(t, 'div', Array.isArray(text) ? '⠿ Game log' : '⠿ Notice', 'grip');
-  add(t.lastChild, 'span', 'drag · tap to close');
-  lines.forEach(l => {
-    const icon = (LOG_ICON.find(([re]) => re.test(l)) || [0, '•'])[1];
-    add(t, 'div', `${icon} ${l}`, 'ln');
-  });
-  toastTimer = setTimeout(() => {
-    if (!toastHeld) {
-      t.textContent = '';
-    }
-  }, 5500);
+  toastTimer = setTimeout(() => t.textContent = '', 3500);
 }
+
+// ---------- live log (right side toggle, saved) and full move history (left side) ----------
+let logOn = store.get('log', matchMedia('(min-width: 700px)').matches ? '1' : '0') === '1';
+function renderLog(s) {
+  const lb = $('logbtn');
+  lb.hidden = !s;
+  lb.classList.toggle('off', !logOn);
+  lb.textContent = logOn ? '📜 Log: on' : '📜 Log: off';
+  $('histbtn').hidden = !s;
+  const p = $('logpanel');
+  p.hidden = !s || !logOn || !s.log.length;
+  if (!p.hidden) {
+    p.textContent = '';
+    s.log.slice(-4).forEach(l => add(p, 'div', logLine(l)));
+  }
+  if (!$('histpanel').hidden) {
+    renderHistory(s);
+  }
+}
+function renderHistory(s) {
+  const box = $('histpanel');
+  const old = box.querySelector('.list');
+  const atEnd = !old || old.scrollTop + old.clientHeight >= old.scrollHeight - 30;
+  box.textContent = '';
+  const h = add(box, 'h3', `All moves (${s.log.length})`);
+  add(h, 'span', 'start → now').style.opacity = '.55';
+  const list = add(box, 'div', '', 'list');
+  s.log.forEach((l, i) => {
+    const d = add(list, 'div', '');
+    add(d, 'b', String(i + 1));
+    d.append(logLine(l));
+  });
+  if (!s.log.length) { add(list, 'div', 'No moves yet'); }
+  if (atEnd) { list.scrollTop = list.scrollHeight; } else { list.scrollTop = old.scrollTop; }
+}
+$('logbtn').onclick = () => {
+  logOn = !logOn;
+  store.set('log', logOn ? '1' : '0');
+  renderLog(state);
+};
+$('histbtn').onclick = () => {
+  const open = $('histpanel').hidden;
+  $('sndpanel').hidden = true;
+  $('themepanel').hidden = true;
+  $('histpanel').hidden = !open;
+  if (open && state) { renderHistory(state); }
+};
 function ask(title, options) {
   const m = $('modal');
   m.textContent = title;
@@ -386,9 +380,6 @@ socket.on('state', s => {
   previous = old && old.winner && !s.winner ? null : old; // a rematch starts with a clean table
   updateHud(s);
   draw();
-  if (s.log.length) {
-    toast(s.log.slice(-3));
-  }
   if (s.winner) {
     const w = s.players.find(p => p.id === s.winner);
     const over = s.over || { present: [], votes: [] };
@@ -413,6 +404,10 @@ $('uno').onclick = () => socket.emit('uno');
 $('catch').onclick = () => socket.emit('catch');
 $('wins').onclick = () => $('winspanel').hidden = !$('winspanel').hidden;
 function hideHud() {
+  $('histpanel').hidden = true;
+  $('logpanel').hidden = true;
+  $('logbtn').hidden = true;
+  $('histbtn').hidden = true;
   $('turnbar').hidden = true;
   $('unobar').hidden = true;
   $('wins').hidden = true;
@@ -429,6 +424,7 @@ function updateHud(s) {
     $('catch').textContent = `Catch ${target.name.slice(0, 10)}!`;
   }
   $('unobar').hidden = $('uno').hidden && $('catch').hidden;
+  renderLog(s);
   // big "whose turn" bar at the top
   const tb = $('turnbar');
   const cur = s.players.find(p => p.id === s.turn);
@@ -726,7 +722,7 @@ function announcements(s, prev) {
     const v = s.top.v;
     const value = { '+2': 2, '+4': 4, w4r: 4, w6: 6, w10: 10 }[v];
     if (value) {
-      out.push([`${v === 'w4r' ? 'REVERSE ' : ''}${s.pending > value ? 'STACK ' : ''}+${s.pending}!`, '#ff5a5f']);
+      out.push([`${v === 'w4r' ? 'REVERSE ' : ''}${s.pending > value ? 'STACK ' : ''}+${s.pending || value}!`, '#ff5a5f']);
     } else if (v === 'skip') {
       out.push(['SKIP!', '#ffd23f']);
     } else if (v === 'all') {
@@ -813,16 +809,22 @@ function draw() {
     const y = cy + Math.sin(a) * ry;
     spots[p.id] = { x, y };
     const turn = p.id === s.turn && !s.winner && !p.out;
-    const R = turn ? BASE * 1.22 : BASE;
+    const R = BASE; // same size for everyone: the active player is shown with animation only
     if (turn) {
-      // pulsing halo + solid gold ring + bouncing arrow so the active player is impossible to miss
-      for (let k = 0; k < 2; k++) {
-        const halo = scene.add.circle(x, y, R + 6, th.accent, 0.45);
-        scene.tweens.add({ targets: halo, scale: 1.9, alpha: 0, duration: 1300, delay: k * 650, repeat: -1, ease: 'Sine.easeOut' });
-      }
-      scene.add.circle(x, y, R + 7, th.accent).setStrokeStyle(3, 0xffffff);
-      const ptr = scene.add.triangle(x, y - R - 20, -13, -11, 13, -11, 0, 11, th.accent).setStrokeStyle(3, 0xffffff);
-      scene.tweens.add({ targets: ptr, y: ptr.y - 8, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      // soft breathing glow (alpha only), a gold ring, three dots orbiting the circle and a bouncing arrow
+      const glowRing = scene.add.circle(x, y, R + 9, th.accent, 0.5);
+      scene.tweens.add({ targets: glowRing, alpha: 0.12, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      scene.add.circle(x, y, R + 4).setStrokeStyle(4, th.accent);
+      const dots = [0, 1, 2].map(() => scene.add.circle(x, y, 4.5, 0xffffff).setStrokeStyle(2, th.accent));
+      const spin = { v: 0 };
+      const orbit = () => dots.forEach((d, k) => {
+        const ang = spin.v + k * (Math.PI * 2 / 3);
+        d.setPosition(x + Math.cos(ang) * (R + 10), y + Math.sin(ang) * (R + 10));
+      });
+      orbit();
+      scene.tweens.add({ targets: spin, v: Math.PI * 2, duration: 1800, repeat: -1, onUpdate: orbit });
+      const ptr = scene.add.triangle(x, y - R - 22, -12, -10, 12, -10, 0, 10, th.accent).setStrokeStyle(3, 0xffffff);
+      scene.tweens.add({ targets: ptr, y: ptr.y - 7, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
     scene.add.circle(x, y, R, th.node).setStrokeStyle(4, turn ? 0xffffff : th.rim);
     const key = 'av' + p.avatar;
@@ -899,7 +901,7 @@ function draw() {
   label(cx, cy - cw * 0.78 - 38, s.dir > 0 ? 'Clockwise ↻' : 'Counter-clockwise ↺', '#9ff5d6');
   let hint = '';
   if (s.turn === s.you) {
-    hint = s.mustPlay ? 'You can play the card you drew, or keep it and skip' : s.playable.length ? 'Your turn: play a card' : 'Nothing to play: tap the deck to draw one card';
+    hint = s.mustPlay ? 'You can play the card you drew, or keep it and skip' : s.playable.length ? 'Your turn: play a card' : 'Nothing to play: tap the deck to draw a card';
   }
   if (s.pending) {
     hint = s.turn === s.you ? `Stack or take ${s.pending}` : `Stack: +${s.pending}`;

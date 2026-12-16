@@ -19,7 +19,7 @@ Keep PORT=3000 when using Compose. Logs: `docker compose logs -f`. Rooms are in 
 ## Rules (edit `src/rules.ts`)
 - 168 cards, 7 each. Match color or symbol, or play a wild.
 - Draw cards stack with an equal or higher value.
-- With nothing to play, tap the deck: you draw ONE card, and it can be any card. If it can be played you may play it or keep it and press "Keep card & skip turn". If it cannot be played, you draw again. You cannot draw while you hold a playable card (taking a stacked +cards penalty is always allowed).
+- With nothing to play, tap the deck: you draw ONE card, and it can be any card. If it can be played you may play it or keep it and press "Keep card & skip turn". If it cannot be played, your turn ends. (The official No Mercy rule is to draw until you can play; this version uses the normal one-draw rule.) You cannot draw while you hold a playable card (taking a stacked +cards penalty is always allowed).
 - 7 swaps hands; 0 passes all hands in the direction of play.
 - Color roulette: the next player picks a color and draws until it appears.
 - 25 or more cards eliminates you. Empty your hand or be the last player to win.
@@ -34,7 +34,7 @@ Keep PORT=3000 when using Compose. Logs: `docker compose logs -f`. Rooms are in 
 - Pick an icon on the first screen. Change it any time with the ✎ Profile button (lobby or game).
 - The 🎨 button (top left) opens 10 color themes, each a matching dark or light combo (remembered in the browser). Edit `PALETTES` in `public/game.js` to add your own.
 - A big banner at the top and a glowing gold player circle with an arrow show whose turn it is.
-- The game log lists one event per line. Drag it anywhere, tap it to close it. The arrows around the table show which way turns are going.
+- The right-side 📜 Log button turns the live log (last 4 moves) on or off and remembers it. The left-side 🕘 History button lists every move from the start of the match to now. The arrows around the table show which way turns are going.
 
 ## Bots
 - Menu: choose how many bots (1-5) and the difficulty, then press "Play vs bots".

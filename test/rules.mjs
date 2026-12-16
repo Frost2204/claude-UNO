@@ -29,10 +29,9 @@ for (let round = 0; round < 300; round++) {
     assert.strictEqual(me.hand.length, size + 1, 'passed card stays in hand');
     assert.strictEqual(g.must, null);
   } else {
-    // not playable: still A's turn, A must draw again
-    assert.strictEqual(g.current.id, 'a', 'turn continues after a dud');
+    // not playable: the turn ends, one draw per turn
+    assert.strictEqual(g.current.id, 'b', 'turn ends after a dud');
     assert.strictEqual(g.must, null);
-    assert.throws(() => g.pass('a'), 'cannot skip without a playable drawn card');
   }
   ok++;
 }
@@ -48,4 +47,4 @@ for (let i = 0; i < 200; i++) {
   if (g.must === null) duds++;
 }
 assert(duds > 20 && duds < 200, `drawn card is random (duds: ${duds}/200)`);
-console.log(`PASS rules: ${ok} rounds, one card per draw, play-or-skip works, ${duds}/200 draws were non-playable`);
+console.log(`PASS rules: ${ok} rounds, one card per draw, play-or-skip works, dud ends turn, ${duds}/200 draws were non-playable`);
