@@ -175,6 +175,19 @@ io.on('connection', (socket: Socket) => {
     lobbyUpdate();
     sync(room!);
   });
+  on('rename', d => {
+    const name = String(d.name ?? '').trim().slice(0, 16);
+    if (!active() || !name) {
+      return;
+    }
+    seat!.name = name;
+    const player = room!.game?.players.find(p => p.id === seat!.id);
+    if (player) {
+      player.name = name;
+    }
+    sync(room!);
+    lobbyUpdate();
+  });
   on('leave', () => {
     if (active()) {
       leave(room!, seat!);

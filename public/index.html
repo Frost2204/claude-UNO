@@ -20,6 +20,15 @@ button:disabled{opacity:.5}
 .seat{padding:10px 12px;border-radius:8px;background:#ffe9a3;font-weight:700;overflow-wrap:anywhere}
 .seat.empty{background:none;border:2px dashed #bbb;color:#777;font-weight:400}
 button.quiet{background:none;border:2px solid #2a0a12}
+body,.panel{background:radial-gradient(circle at 50% 35%,#35307a,#12102e 75%)}
+#modal{background:#08071ae6}
+button{background:linear-gradient(#ffe066,#ffb703);box-shadow:0 3px 0 #a86b00}
+.sheet{color:#17143a}
+button.quiet{background:#fff;box-shadow:none}
+#edit{position:fixed;top:8px;right:8px;width:auto;padding:7px 10px;font-size:13px;z-index:5}
+#edit[hidden]{display:none}
+#rename{z-index:8}
+#toast{top:48px;pointer-events:none}
 </style></head><body>
 <div id="game"></div>
 <div id="menu" class="panel"><h1>NO MERCY</h1>
@@ -29,6 +38,8 @@ button.quiet{background:none;border:2px solid #2a0a12}
 <h3>Public rooms</h3><div id="rooms"></div></div>
 <div id="lobby" class="panel" hidden></div>
 <div id="modal" class="panel" hidden></div>
+<button id="edit" hidden>✎ Name</button>
+<div id="rename" class="panel" hidden><div class="sheet"><h2>Change your name</h2><input id="newname" maxlength="16" aria-label="New name"><button id="save">Save name</button><button id="cancel" class="quiet">Cancel</button></div></div>
 <div id="toast" role="status"></div>
 <script src="/phaser.js"></script><script src="/socket.io/socket.io.js"></script><script src="/game.js"></script>
 </body></html>
