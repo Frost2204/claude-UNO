@@ -66,20 +66,56 @@ socket.on('rooms', rooms => {
     b.disabled = r.started || r.n >= r.max;
   }
 });
+const invited = new URLSearchParams(location.search).get('room');
+if (invited) {
+  const join = button($('menu'), 'Join your friend\'s room', () => socket.emit('join', { room: invited, name: $('name').value }));
+  $('max').before(join);
+}
+function add(parent, tag, text, cls = '') {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  e.className = cls;
+  parent.append(e);
+  return e;
+}
 socket.on('lobby', l => {
   show('lobby');
   const box = $('lobby');
-  box.textContent = `Waiting room, ${l.players.length} of ${l.max} players`;
-  for (const p of l.players) {
-    const row = document.createElement('div');
-    row.textContent = p.name + (p.id === l.you ? ' (you)' : '') + (p.ready ? ' ✓ ready' : '');
-    box.append(row);
+  box.textContent = '';
+  const sheet = add(box, 'div', '', 'sheet');
+  add(sheet, 'h2', 'Waiting room');
+  add(sheet, 'p', `${l.players.length} of ${l.max} players`);
+  for (let i = 0; i < l.max; i++) {
+    const p = l.players[i];
+    let text = 'Empty seat';
+    if (p) {
+      text = p.name + (p.id === l.you ? ' (you)' : '') + (p.id === l.host ? ' ★ host' : '') + (p.ready ? ' ✓' : '');
+    }
+    add(sheet, 'div', text, p ? 'seat' : 'seat empty');
   }
-  button(box, 'Toggle ready', () => socket.emit('ready'));
-  button(box, 'Leave room', () => {
+  const link = `${location.origin}/?room=${l.room}`;
+  const field = add(sheet, 'input', '');
+  field.value = link;
+  field.readOnly = true;
+  button(sheet, 'Copy invite link', async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast('Link copied');
+    } catch {
+      field.select();
+      toast('Press and hold the link to copy it');
+    }
+  });
+  if (l.you === l.host) {
+    const start = button(sheet, l.players.length < 2 ? 'Need 2 players to start' : 'Start game', () => socket.emit('start'));
+    start.disabled = l.players.length < 2;
+  } else {
+    button(sheet, 'I\'m ready', () => socket.emit('ready'));
+  }
+  button(sheet, 'Leave room', () => {
     socket.emit('leave');
     toMenu();
-  });
+  }).className = 'quiet';
 });
 socket.on('state', s => {
   show(null);

@@ -33,7 +33,7 @@ function sync(room: Room) {
       io.to(s.sid).emit('state', room.game.view(s.id));
     } else {
       io.to(s.sid).emit('lobby', {
-        you: s.id, max: room.max,
+        you: s.id, max: room.max, room: room.id, host: room.seats[0].id,
         players: room.seats.map(p => ({ id: p.id, name: p.name, ready: p.ready })),
       });
     }
@@ -160,6 +160,20 @@ io.on('connection', (socket: Socket) => {
       maybeStart(room!);
       sync(room!);
     }
+  });
+  on('start', () => {
+    if (!active() || room!.game) {
+      return;
+    }
+    if (room!.seats[0] !== seat) {
+      throw new Error('Only the host can start');
+    }
+    if (room!.seats.length < RULES.minPlayers) {
+      throw new Error('You need at least 2 players');
+    }
+    room!.game = new Game(room!.seats);
+    lobbyUpdate();
+    sync(room!);
   });
   on('leave', () => {
     if (active()) {
