@@ -1,0 +1,262 @@
+import { randomInt } from 'crypto';
+import { RULES } from './rules';
+
+export type Card = { id: number; c: string; v: string };
+export type Player = { id: string; name: string; hand: Card[]; out: boolean };
+const COLORS = ['r', 'y', 'g', 'b'];
+
+function shuffle<T>(a: T[]): T[] {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+export class Game {
+  players: Player[];
+  deck: Card[] = [];
+  pile: Card[] = [];
+  color = 'r';
+  turn = 0;
+  dir = 1;
+  pending = 0;
+  minStack = 0;
+  must: number | null = null;
+  roulette = false;
+  winner: string | null = null;
+  log: string[] = [];
+
+  constructor(seats: { id: string; name: string }[]) {
+    let id = 0;
+    const add = (c: string, v: string, n: number) => {
+      for (let i = 0; i < n; i++) {
+        this.deck.push({ id: id++, c, v });
+      }
+    };
+    COLORS.forEach(c => Object.entries(RULES.perColor).forEach(([v, n]) => add(c, v, n)));
+    Object.entries(RULES.wilds).forEach(([v, n]) => add('w', v, n));
+    shuffle(this.deck);
+    this.players = seats.map(s => ({ id: s.id, name: s.name, out: false, hand: this.deck.splice(0, RULES.handSize) }));
+    const first = this.deck.findIndex(c => /^[1-689]$/.test(c.v));
+    this.pile.push(...this.deck.splice(first, 1));
+    this.color = this.pile[0].c;
+    this.turn = randomInt(this.players.length);
+  }
+
+  get top() { return this.pile[this.pile.length - 1]; }
+  get current() { return this.players[this.turn]; }
+  private alive() { return this.players.filter(p => !p.out); }
+
+  playable(c: Card): boolean {
+    if (this.must !== null) {
+      return c.id === this.must;
+    }
+    if (this.pending > 0) {
+      return RULES.stacking && (RULES.drawValue[c.v] ?? 0) >= this.minStack;
+    }
+    return c.c === 'w' || c.c === this.color || c.v === this.top.v;
+  }
+
+  private take(): Card | undefined {
+    if (!this.deck.length) {
+      this.deck = shuffle(this.pile.splice(0, this.pile.length - 1));
+    }
+    return this.deck.pop();
+  }
+
+  private give(p: Player, n: number) {
+    for (let i = 0; i < n; i++) {
+      const c = this.take();
+      if (!c) {
+        return;
+      }
+      p.hand.push(c);
+    }
+  }
+
+  private advance(steps = 1) {
+    const n = this.players.length;
+    for (let i = 0; i < steps || this.current.out; i++) {
+      do {
+        this.turn = (this.turn + this.dir + n) % n;
+      } while (this.current.out && this.alive().length > 0);
+    }
+  }
+
+  private eliminate(p: Player, why: string) {
+    p.out = true;
+    this.pile.unshift(...p.hand.splice(0));
+    this.log.push(`${p.name} is out (${why})`);
+    if (this.alive().length === 1) {
+      this.winner = this.alive()[0].id;
+    }
+  }
+
+  private mercy() {
+    for (const p of this.alive()) {
+      if (p.hand.length >= RULES.mercyLimit && !this.winner) {
+        this.eliminate(p, 'mercy rule');
+      }
+    }
+  }
+
+  private check(pid: string) {
+    if (this.winner || this.current.id !== pid) {
+      throw new Error('Not your turn');
+    }
+  }
+
+  play(pid: string, cardId: number, color?: string, target?: string) {
+    this.check(pid);
+    const me = this.current;
+    const card = me.hand.find(c => c.id === cardId);
+    if (this.roulette || !card || !this.playable(card)) {
+      throw new Error('You cannot play that card');
+    }
+    if (card.c === 'w' && card.v !== 'roul' && !COLORS.includes(color ?? '')) {
+      throw new Error('Choose a color');
+    }
+    const other = this.alive().find(p => p.id === target && p !== me);
+    const swapping = card.v === '7' && RULES.sevenSwaps && me.hand.length > 1;
+    if (swapping && !other) {
+      throw new Error('Choose a player to swap with');
+    }
+    me.hand.splice(me.hand.indexOf(card), 1);
+    this.pile.push(card);
+    this.must = null;
+    if (card.c !== 'w') {
+      this.color = card.c;
+    } else if (card.v !== 'roul') {
+      this.color = color!;
+    }
+    this.log.push(`${me.name} played a card`);
+    if (card.v === 'disc') {
+      const same = me.hand.filter(c => c.c === card.c);
+      me.hand = me.hand.filter(c => c.c !== card.c);
+      this.pile.splice(this.pile.length - 1, 0, ...same);
+      this.log.push(`${me.name} discarded ${same.length} more`);
+    }
+    if (!me.hand.length) {
+      this.winner = me.id;
+      return;
+    }
+    let steps = 1;
+    if (card.v === 'skip') {
+      steps = 2;
+    }
+    if (card.v === 'all') {
+      steps = 0;
+      this.log.push('Everyone else is skipped');
+    }
+    if (card.v === 'rev' || card.v === 'w4r') {
+      this.dir *= -1;
+      if (card.v === 'rev' && this.alive().length === 2) {
+        steps = 0;
+      }
+    }
+    const value = RULES.drawValue[card.v];
+    if (value) {
+      this.pending += value;
+      this.minStack = value;
+    }
+    if (swapping && other) {
+      [me.hand, other.hand] = [other.hand, me.hand];
+      this.log.push(`${me.name} swapped hands with ${other.name}`);
+    }
+    if (card.v === '0' && RULES.zeroPasses) {
+      const n = this.players.length;
+      const order = this.players.map((_, i) => this.players[(this.turn + i * this.dir + n * n) % n]).filter(p => !p.out);
+      const hands = order.map(p => p.hand);
+      order.forEach((p, i) => p.hand = hands[(i - 1 + order.length) % order.length]);
+      this.log.push('Hands passed around');
+    }
+    if (card.v === 'roul') {
+      this.roulette = true;
+    }
+    this.mercy();
+    if (!this.winner) {
+      this.advance(steps);
+    }
+  }
+
+  draw(pid: string) {
+    this.check(pid);
+    const me = this.current;
+    if (this.roulette || this.must !== null) {
+      throw new Error('You cannot draw now');
+    }
+    if (this.pending) {
+      this.log.push(`${me.name} draws ${this.pending}`);
+      this.give(me, this.pending);
+      this.pending = 0;
+    } else {
+      while (me.hand.length < RULES.mercyLimit) {
+        const c = this.take();
+        if (!c) {
+          break;
+        }
+        me.hand.push(c);
+        if (this.playable(c) && me.hand.length < RULES.mercyLimit) {
+          this.must = c.id;
+          return;
+        }
+      }
+    }
+    this.mercy();
+    if (!this.winner) {
+      this.advance();
+    }
+  }
+
+  chooseRoulette(pid: string, color: string) {
+    this.check(pid);
+    if (!this.roulette || !COLORS.includes(color)) {
+      throw new Error('Invalid choice');
+    }
+    const me = this.current;
+    let c: Card | undefined;
+    let n = 0;
+    do {
+      c = this.take();
+      if (c) {
+        me.hand.push(c);
+        n++;
+      }
+    } while (c && c.c !== color);
+    this.log.push(`${me.name} took ${n} cards from roulette`);
+    this.roulette = false;
+    this.color = color;
+    this.mercy();
+    if (!this.winner) {
+      this.advance();
+    }
+  }
+
+  forfeit(pid: string) {
+    const p = this.players.find(x => x.id === pid);
+    if (!p || p.out || this.winner) {
+      return;
+    }
+    const wasTurn = p === this.current;
+    this.eliminate(p, 'left');
+    if (wasTurn && !this.winner) {
+      this.pending = 0;
+      this.must = null;
+      this.roulette = false;
+      this.advance();
+    }
+  }
+
+  view(pid: string) {
+    const me = this.players.find(p => p.id === pid)!;
+    const mine = this.current === me && !this.winner;
+    return {
+      you: pid, hand: me.hand,
+      playable: mine && !this.roulette ? me.hand.filter(c => this.playable(c)).map(c => c.id) : [],
+      players: this.players.map(p => ({ id: p.id, name: p.name, n: p.hand.length, out: p.out })),
+      turn: this.current.id, dir: this.dir, top: this.top, color: this.color, pending: this.pending,
+      roulette: this.roulette, mustPlay: this.must !== null, winner: this.winner, log: this.log.slice(-3),
+    };
+  }
+}

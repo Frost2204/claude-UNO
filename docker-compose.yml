@@ -1,0 +1,14 @@
+services:
+  game:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports: ["127.0.0.1:3000:3000"]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${DOMAIN:-:80} --to game:3000
+    volumes: ["caddy:/data"]
+volumes:
+  caddy:
