@@ -2,7 +2,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>No Mercy</title>
 <style>
-body{margin:0;background:#3b0d18;color:#fff;font:16px system-ui,sans-serif;overflow:hidden}
+:root{--text:#fff;--bg:radial-gradient(circle at 50% 35%,#35307a,#12102e 75%);--modal:#08071ae6}
+[data-theme=light]{--text:#1b1740;--bg:radial-gradient(circle at 50% 35%,#ffffff,#d6d0ff 80%);--modal:#f1eeffee}
+body{margin:0;background:#3b0d18;color:var(--text);font:16px system-ui,sans-serif;overflow:hidden}
 #game{position:fixed;inset:0}
 .panel{position:fixed;inset:0;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding:24px;background:#3b0d18}
 .panel[hidden]{display:none}
@@ -20,15 +22,16 @@ button:disabled{opacity:.5}
 .seat{padding:10px 12px;border-radius:8px;background:#ffe9a3;font-weight:700;overflow-wrap:anywhere}
 .seat.empty{background:none;border:2px dashed #bbb;color:#777;font-weight:400}
 button.quiet{background:none;border:2px solid #2a0a12}
-body,.panel{background:radial-gradient(circle at 50% 35%,#35307a,#12102e 75%)}
-#modal{background:#08071ae6}
+body,.panel{background:var(--bg)}
+#modal{background:var(--modal);white-space:pre-line;font-size:22px;font-weight:700;text-align:center;line-height:1.5}
+#modal button{font-size:16px}
 button{background:linear-gradient(#ffe066,#ffb703);box-shadow:0 3px 0 #a86b00}
 .sheet{color:#17143a}
 button.quiet{background:#fff;box-shadow:none}
 #edit{position:fixed;top:8px;right:8px;width:auto;padding:7px 10px;font-size:13px;z-index:5}
 #edit[hidden]{display:none}
 #rename{z-index:8}
-#toast{top:8px;pointer-events:auto;cursor:grab;touch-action:none;user-select:none;max-width:min(92vw,520px);font-size:14px;z-index:20}
+#toast{color:#fff;top:8px;pointer-events:auto;cursor:grab;touch-action:none;user-select:none;max-width:min(92vw,520px);font-size:14px;z-index:20}
 #toast.drag{cursor:grabbing}
 #toast::before{content:'⠿ ';opacity:.6}
 .avatars{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:min(320px,80vw)}
@@ -41,6 +44,19 @@ button.quiet{background:#fff;box-shadow:none}
 .seat{display:flex;align-items:center;gap:10px}
 .seat img{width:34px;height:34px;border-radius:50%;flex:none}
 #snd{position:fixed;top:8px;left:8px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
+#theme{position:fixed;top:8px;left:56px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
+#wins{position:fixed;top:46px;right:8px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
+#winspanel{position:fixed;top:84px;right:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px 14px;width:210px;box-shadow:0 6px 20px #0008;box-sizing:border-box}
+#winspanel h3{margin:0 0 8px;text-align:center}
+.winrow{display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid #0001}
+.winrow img{width:28px;height:28px;border-radius:50%;flex:none}
+.winrow span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#unobar{position:fixed;right:10px;bottom:150px;display:flex;gap:10px;align-items:center;z-index:6}
+#uno{width:74px;height:74px;border-radius:50%;padding:0;background:radial-gradient(circle at 35% 30%,#ff7a7a,#d90429);color:#fff;font:900 20px Impact,sans-serif;box-shadow:0 4px 0 #7a0016,0 0 18px #ff3b3b88;animation:pulse 1s ease-in-out infinite}
+#uno.urgent{animation-duration:.35s}
+#catch{width:auto;background:linear-gradient(#ffb347,#ff7b00);color:#220;box-shadow:0 3px 0 #8a4200;animation:pulse .5s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.12)}}
+#unobar[hidden],#uno[hidden],#catch[hidden],#wins[hidden],#winspanel[hidden]{display:none}
 #sndpanel{position:fixed;top:46px;left:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;width:210px;box-shadow:0 6px 20px #0008}
 #sndpanel[hidden]{display:none}
 #sndpanel label{font-weight:700;font-size:13px;display:flex;justify-content:space-between}
@@ -59,7 +75,9 @@ button.quiet{background:#fff;box-shadow:none}
 <div id="modal" class="panel" hidden></div>
 <button id="edit" hidden>✎ Profile</button>
 <div id="rename" class="panel" hidden><div class="sheet"><h2>Your profile</h2><input id="newname" maxlength="16" aria-label="New name"><p class="hint">Icon</p><div id="newavatars" class="avatars"></div><button id="save">Save</button><button id="cancel" class="quiet">Cancel</button></div></div>
-<button id="snd" aria-label="Sound settings">🔊</button>
+<button id="snd" aria-label="Sound settings">🔊</button><button id="theme" aria-label="Switch dark or light theme">🌙</button>
+<button id="wins" hidden>🏆 Wins</button><div id="winspanel" hidden></div>
+<div id="unobar" hidden><button id="catch" hidden>Catch!</button><button id="uno" hidden>UNO!</button></div>
 <div id="sndpanel" hidden><label>Sound volume <span id="volnum">70</span></label><input id="vol" type="range" min="0" max="100" step="1" aria-label="Sound effects volume"><button id="mute" class="quiet">Mute</button></div>
 <div id="toast" role="status"></div>
 <script src="/phaser.js"></script><script src="/socket.io/socket.io.js"></script><script src="/game.js"></script>

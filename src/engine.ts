@@ -2,7 +2,7 @@ import { randomInt } from 'crypto';
 import { RULES } from './rules';
 
 export type Card = { id: number; c: string; v: string };
-export type Player = { id: string; name: string; avatar: number; hand: Card[]; out: boolean };
+export type Player = { id: string; name: string; avatar: number; wins: number; uno: boolean; hand: Card[]; out: boolean };
 const COLORS = ['r', 'y', 'g', 'b'];
 
 function shuffle<T>(a: T[]): T[] {
@@ -26,8 +26,9 @@ export class Game {
   roulette = false;
   winner: string | null = null;
   log: string[] = [];
+  vulnerable: string | null = null; // player with 1 card who has not called UNO, can be caught
 
-  constructor(seats: { id: string; name: string; avatar: number }[]) {
+  constructor(seats: { id: string; name: string; avatar: number; wins?: number }[]) {
     let id = 0;
     const add = (c: string, v: string, n: number) => {
       for (let i = 0; i < n; i++) {
@@ -37,7 +38,7 @@ export class Game {
     COLORS.forEach(c => Object.entries(RULES.perColor).forEach(([v, n]) => add(c, v, n)));
     Object.entries(RULES.wilds).forEach(([v, n]) => add('w', v, n));
     shuffle(this.deck);
-    this.players = seats.map(s => ({ id: s.id, name: s.name, avatar: s.avatar, out: false, hand: this.deck.splice(0, RULES.handSize) }));
+    this.players = seats.map(s => ({ id: s.id, name: s.name, avatar: s.avatar, wins: s.wins ?? 0, uno: false, out: false, hand: this.deck.splice(0, RULES.handSize) }));
     const first = this.deck.findIndex(c => /^[1-689]$/.test(c.v));
     this.pile.push(...this.deck.splice(first, 1));
     this.color = this.pile[0].c;
@@ -186,6 +187,9 @@ export class Game {
     if (this.roulette || this.must !== null) {
       throw new Error('You cannot draw now');
     }
+    if (!this.pending && me.hand.some(c => this.playable(c))) {
+      throw new Error('You have a card to play, so you cannot draw');
+    }
     if (this.pending) {
       this.log.push(`${me.name} draws ${this.pending}`);
       this.give(me, this.pending);
@@ -233,6 +237,63 @@ export class Game {
     }
   }
 
+  sizes(): Record<string, number> {
+    return Object.fromEntries(this.players.map(p => [p.id, p.hand.length]));
+  }
+
+  // Call after every play, draw or roulette pick. Tracks who can be caught for not calling UNO.
+  afterAction(before: Record<string, number>, actor: string) {
+    if (this.winner) {
+      this.vulnerable = null;
+      return;
+    }
+    if (this.vulnerable && this.vulnerable !== actor) {
+      this.vulnerable = null; // the next player moved, the catch window is over
+    }
+    for (const p of this.players) {
+      if (p.hand.length > 2) {
+        p.uno = false;
+      }
+    }
+    // Only the player who played down to one card can be caught. A swap (7) or a hand pass (0)
+    // can leave someone with 1 card through no fault of theirs, so those never expose a player.
+    const me = this.players.find(p => p.id === actor);
+    const handsMoved = this.top.v === '7' || this.top.v === '0';
+    if (me && !me.out && !handsMoved && me.hand.length === 1 && before[actor] > 1 && !me.uno) {
+      this.vulnerable = actor;
+    }
+  }
+
+  callUno(pid: string) {
+    const p = this.players.find(x => x.id === pid);
+    if (!p || p.out || this.winner) {
+      throw new Error('You cannot call UNO now');
+    }
+    if (p.hand.length > 2) {
+      throw new Error('Call UNO when you have 2 cards or fewer');
+    }
+    if (p.uno) {
+      return;
+    }
+    p.uno = true;
+    if (this.vulnerable === pid) {
+      this.vulnerable = null;
+    }
+    this.log.push(`${p.name} called UNO!`);
+  }
+
+  catchUno(pid: string) {
+    const me = this.players.find(x => x.id === pid);
+    const target = this.players.find(x => x.id === this.vulnerable);
+    if (!me || me.out || this.winner || !target || target === me || target.hand.length !== 1) {
+      throw new Error('Nobody to catch');
+    }
+    this.give(target, 2);
+    this.vulnerable = null;
+    this.log.push(`${me.name} caught ${target.name} without UNO! +2`);
+    this.mercy();
+  }
+
   forfeit(pid: string) {
     const p = this.players.find(x => x.id === pid);
     if (!p || p.out || this.winner) {
@@ -254,9 +315,9 @@ export class Game {
     return {
       you: pid, hand: me.hand,
       playable: mine && !this.roulette ? me.hand.filter(c => this.playable(c)).map(c => c.id) : [],
-      players: this.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, n: p.hand.length, out: p.out })),
+      players: this.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, wins: p.wins, uno: p.uno && p.hand.length <= 2, n: p.hand.length, out: p.out })),
       turn: this.current.id, dir: this.dir, top: this.top, under: this.pile.slice(-5, -1), color: this.color, pending: this.pending,
-      roulette: this.roulette, mustPlay: this.must !== null, winner: this.winner, log: this.log.slice(-3),
+      vulnerable: this.vulnerable, roulette: this.roulette, mustPlay: this.must !== null, winner: this.winner, log: this.log.slice(-3),
     };
   }
 }

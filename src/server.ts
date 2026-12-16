@@ -6,8 +6,8 @@ import path from 'path';
 import { Game } from './engine';
 import { RULES } from './rules';
 
-type Seat = { id: string; token: string; name: string; avatar: number; ready: boolean; sid: string | null; timer?: NodeJS.Timeout };
-type Room = { id: string; max: number; seats: Seat[]; game?: Game };
+type Seat = { id: string; token: string; name: string; avatar: number; wins: number; rematch: boolean; ready: boolean; sid: string | null; timer?: NodeJS.Timeout };
+type Room = { id: string; max: number; seats: Seat[]; game?: Game; counted?: boolean };
 
 const PORT = Number(process.env.PORT || 3000);
 const GRACE = Number(process.env.RECONNECT_SECONDS || 60) * 1000;
@@ -19,7 +19,7 @@ const http = createServer(app);
 const io = new Server(http, { maxHttpBufferSize: 4096 });
 const rooms = new Map<string, Room>();
 
-const list = () => [...rooms.values()].map(r => ({
+const list = () => [...rooms.values()].filter(r => !r.game?.winner).map(r => ({
   id: r.id, host: r.seats[0]?.name, n: r.seats.length, max: r.max, started: !!r.game,
 }));
 const AVATARS = 10;
@@ -30,12 +30,35 @@ const cleanAvatar = (v: unknown) => {
 const lobbyUpdate = () => io.emit('rooms', list());
 
 function sync(room: Room) {
+  const g = room.game;
+  if (g?.winner && !room.counted) {
+    // match just ended: count the win once and drop players who already left
+    room.counted = true;
+    const seat = room.seats.find(x => x.id === g.winner);
+    const player = g.players.find(x => x.id === g.winner);
+    if (seat && player) {
+      seat.wins++;
+      player.wins = seat.wins;
+    }
+    for (const x of room.seats.filter(y => !y.token)) {
+      clearTimeout(x.timer);
+    }
+    room.seats = room.seats.filter(x => x.token);
+    lobbyUpdate();
+  }
   for (const s of room.seats) {
     if (!s.sid) {
       continue;
     }
-    if (room.game) {
-      io.to(s.sid).emit('state', room.game.view(s.id));
+    if (g) {
+      const view: any = g.view(s.id);
+      if (g.winner) {
+        view.over = {
+          present: room.seats.filter(x => x.sid).map(x => x.id),
+          votes: room.seats.filter(x => x.rematch).map(x => x.id),
+        };
+      }
+      io.to(s.sid).emit('state', view);
     } else {
       io.to(s.sid).emit('lobby', {
         you: s.id, max: room.max, room: room.id, host: room.seats[0].id,
@@ -43,11 +66,25 @@ function sync(room: Room) {
       });
     }
   }
-  if (room.game?.winner) {
-    room.seats.forEach(s => clearTimeout(s.timer));
-    rooms.delete(room.id);
-    lobbyUpdate();
+}
+
+function maybeRematch(room: Room) {
+  if (!room.game?.winner) {
+    return;
   }
+  const here = room.seats.filter(s => s.sid);
+  if (here.length < RULES.minPlayers || !here.every(s => s.rematch)) {
+    return;
+  }
+  room.seats.filter(s => !s.sid).forEach(s => clearTimeout(s.timer));
+  room.seats = here;
+  room.seats.forEach(s => {
+    s.rematch = false;
+    s.ready = false;
+  });
+  room.game = new Game(room.seats);
+  room.counted = false;
+  lobbyUpdate();
 }
 
 function maybeStart(room: Room) {
@@ -61,14 +98,18 @@ function maybeStart(room: Room) {
 function leave(room: Room, seat: Seat) {
   clearTimeout(seat.timer);
   seat.sid = null;
-  if (room.game) {
+  if (room.game?.winner) {
+    room.seats = room.seats.filter(s => s !== seat);
+    maybeRematch(room);
+  } else if (room.game) {
     room.game.forfeit(seat.id);
     seat.token = '';
   } else {
     room.seats = room.seats.filter(s => s !== seat);
     maybeStart(room);
   }
-  const occupied = room.seats.some(s => s.sid || (room.game && s.token));
+  const finished = !!room.game?.winner;
+  const occupied = room.seats.some(s => s.sid || (room.game && !finished && s.token));
   if (!occupied) {
     room.seats.forEach(s => clearTimeout(s.timer));
     rooms.delete(room.id);
@@ -111,7 +152,7 @@ io.on('connection', (socket: Socket) => {
       throw new Error('That room is not available');
     }
     room = r;
-    seat = { id: randomUUID().slice(0, 8), token: randomUUID(), name, avatar: cleanAvatar(avatar), ready: false, sid: socket.id };
+    seat = { id: randomUUID().slice(0, 8), token: randomUUID(), name, avatar: cleanAvatar(avatar), wins: 0, rematch: false, ready: false, sid: socket.id };
     r.seats.push(seat);
     rooms.set(r.id, r);
     socket.emit('joined', seat.token);
@@ -148,16 +189,31 @@ io.on('connection', (socket: Socket) => {
     socket.emit('gone');
   });
 
-  const act = (event: string, fn: (g: Game, id: string, d: any) => void) => on(event, d => {
+  const act = (event: string, fn: (g: Game, id: string, d: any) => void, track = true) => on(event, d => {
     if (!active()?.game) {
       throw new Error('No active match');
     }
-    fn(room!.game!, seat!.id, d);
+    const g = room!.game!;
+    const before = g.sizes();
+    fn(g, seat!.id, d);
+    if (track) {
+      g.afterAction(before, seat!.id);
+    }
     sync(room!);
   });
   act('play', (g, id, d) => g.play(id, Number(d.card), d.color, d.target));
   act('draw', (g, id) => g.draw(id));
   act('roulette', (g, id, d) => g.chooseRoulette(id, d.color));
+  act('uno', (g, id) => g.callUno(id), false);
+  act('catch', (g, id) => g.catchUno(id), false);
+  on('rematch', () => {
+    if (!active() || !room!.game?.winner) {
+      return;
+    }
+    seat!.rematch = !seat!.rematch;
+    maybeRematch(room!);
+    sync(room!);
+  });
 
   on('ready', () => {
     if (active() && !room!.game) {
@@ -212,7 +268,7 @@ io.on('connection', (socket: Socket) => {
     }
     const r = room!;
     const s = seat!;
-    if (!r.game) {
+    if (!r.game || r.game.winner) {
       leave(r, s);
       return;
     }

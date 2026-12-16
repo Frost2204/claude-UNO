@@ -70,4 +70,9 @@ save('win', mix(*[decay_tone(f, .45, (1, .5, .3, .15)) for f in (523, 659, 784, 
 save('lose', mix(*[decay_tone(f, .5) for f in (440, 392, 349, 294)], at=[0, .25, .5, .75]))
 # join / pop
 save('join', mix(decay_tone(600, .08, (1,)), decay_tone(900, .12, (1,)), at=[0, .07]))
+# UNO call: two bright rising chirps
+save('uno', mix(sine(sweep(500, 1000, .1), .1), sine(sweep(700, 1500, .16), .16), decay_tone(1500, .2, (1, .4)) * .5, at=[0, .11, .27]))
+# catch: short alarm beeps
+sq = lambda f, d: np.sign(sine(f, d)) * .5 * env(int(SR * d), .003, .05)
+save('catch', mix(sq(900, .09), sq(600, .09), sq(900, .09), sq(600, .12), at=[0, .1, .2, .3]))
 print(sorted(os.listdir(OUT)))

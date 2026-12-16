@@ -10,9 +10,33 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
 };
 
+// ---------- dark / light theme ----------
+const THEMES = {
+  dark: { bg: '#1a1647', table: 0x0f8a6a, rim: 0xffb703, node: 0x17143a, nodeText: '#ffffff', turnText: '#ffd23f', arrow: 0x9ff5d6, icon: '🌙' },
+  light: { bg: '#e4e0ff', table: 0x3fb28f, rim: 0xff9f1c, node: 0xffffff, nodeText: '#17143a', turnText: '#d97700', arrow: 0xffffff, icon: '☀️' },
+};
+let themeName = store.get('theme', '') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+if (!THEMES[themeName]) { themeName = 'dark'; }
+const T = () => THEMES[themeName];
+function applyTheme() {
+  document.documentElement.dataset.theme = themeName;
+  $('theme').textContent = T().icon;
+  if (scene) {
+    scene.cameras.main.setBackgroundColor(T().bg);
+  }
+}
+applyTheme();
+$('theme').onclick = () => {
+  themeName = themeName === 'dark' ? 'light' : 'dark';
+  store.set('theme', themeName);
+  applyTheme();
+  previous = state;
+  draw();
+};
+
 // ---------- sound effects (files in public/sfx) ----------
 const Sound = (() => {
-  const names = ['click', 'card_play', 'card_draw', 'turn', 'skip', 'reverse', 'wild', 'penalty', 'swap', 'roulette', 'out', 'win', 'lose', 'join'];
+  const names = ['click', 'card_play', 'card_draw', 'turn', 'skip', 'reverse', 'wild', 'penalty', 'swap', 'roulette', 'out', 'win', 'lose', 'join', 'uno', 'catch'];
   const buffers = {};
   let ctx, master, vol = Number(store.get('vol', 70)) / 100, muted = store.get('muted', '0') === '1';
   const apply = () => { if (master) master.gain.value = muted ? 0 : vol * vol; };
@@ -162,14 +186,19 @@ function ask(title, options) {
   const m = $('modal');
   m.textContent = title;
   m.hidden = false;
-  for (const [text, fn] of options) {
-    button(m, text, () => {
+  return options.map(([text, fn, keep]) => button(m, text, () => {
+    if (!keep) {
       m.hidden = true;
-      fn();
-    });
-  }
+    }
+    fn();
+  }));
+}
+function leaveRoom() {
+  socket.emit('leave');
+  toMenu();
 }
 function toMenu() {
+  hideHud();
   $('edit').hidden = true;
   $('rename').hidden = true;
   sessionStorage.removeItem('token');
@@ -216,6 +245,7 @@ function add(parent, tag, text, cls = '') {
   return e;
 }
 socket.on('lobby', l => {
+  hideHud();
   show('lobby');
   $('edit').hidden = false;
   setMe(l.players.find(p => p.id === l.you));
@@ -264,24 +294,73 @@ socket.on('lobby', l => {
   }).className = 'quiet';
 });
 socket.on('state', s => {
+  release();
   show(null);
   $('edit').hidden = false;
   setMe(s.players.find(p => p.id === s.you));
-  previous = state;
+  const old = state;
   state = s;
-  reactSounds(previous, s);
+  reactSounds(old, s);
+  previous = old && old.winner && !s.winner ? null : old; // a rematch starts with a clean table
+  updateHud(s);
   draw();
   if (s.log.length) {
     toast(s.log.join(' | '));
   }
   if (s.winner) {
-    sessionStorage.removeItem('token');
     const w = s.players.find(p => p.id === s.winner);
-    ask(w.id === s.you ? 'You win!' : `${w.name} wins`, [['Back to menu', toMenu]]);
+    const over = s.over || { present: [], votes: [] };
+    const voted = over.votes.includes(s.you);
+    const title = `${w.id === s.you ? 'You win!' : `${w.name} wins`}\n\nPlay again: ${over.votes.length}/${over.present.length}`;
+    const [again] = ask(title, [
+      [voted ? 'Waiting for others (tap to cancel)' : 'Play again', () => socket.emit('rematch'), true],
+      ['Leave room', leaveRoom],
+    ]);
+    again.disabled = over.present.length < 2;
+    if (over.present.length < 2) {
+      again.textContent = 'No one left to play with';
+    }
   } else if (s.roulette && s.turn === s.you) {
-    pickColor('Color roulette: pick your color', color => socket.emit('roulette', { color }));
+    pickColor('Color roulette!\nThe card before you made you pick a color.\nYou draw until that color shows up.', color => sendAction('roulette', { color }), true);
   }
 });
+
+// ---------- UNO / catch buttons and the wins panel ----------
+$('uno').onclick = () => socket.emit('uno');
+$('catch').onclick = () => socket.emit('catch');
+$('wins').onclick = () => $('winspanel').hidden = !$('winspanel').hidden;
+function hideHud() {
+  $('unobar').hidden = true;
+  $('wins').hidden = true;
+  $('winspanel').hidden = true;
+}
+function updateHud(s) {
+  const mine = s.players.find(p => p.id === s.you);
+  const alive = !s.winner && mine && !mine.out;
+  const target = alive && s.vulnerable && s.vulnerable !== s.you ? s.players.find(p => p.id === s.vulnerable) : null;
+  $('uno').hidden = !(alive && s.hand.length <= 2 && !mine.uno);
+  $('uno').classList.toggle('urgent', s.vulnerable === s.you);
+  $('catch').hidden = !target;
+  if (target) {
+    $('catch').textContent = `Catch ${target.name.slice(0, 10)}!`;
+  }
+  $('unobar').hidden = $('uno').hidden && $('catch').hidden;
+  // wins by each player in this room
+  $('wins').hidden = false;
+  const box = $('winspanel');
+  box.textContent = '';
+  add(box, 'h3', '🏆 Wins');
+  const best = Math.max(0, ...s.players.map(p => p.wins));
+  [...s.players].sort((a, b) => b.wins - a.wins).forEach(p => {
+    const row = add(box, 'div', '', 'winrow');
+    const img = document.createElement('img');
+    img.src = avatarSrc(p.avatar);
+    img.alt = '';
+    row.append(img);
+    add(row, 'span', p.name + (p.id === s.you ? ' (you)' : ''));
+    add(row, 'b', (best > 0 && p.wins === best ? '👑 ' : '') + p.wins);
+  });
+}
 
 let myName = '', draftAvatar = 0;
 function setMe(p) {
@@ -305,12 +384,23 @@ $('save').onclick = () => {
 };
 $('cancel').onclick = () => $('rename').hidden = true;
 
+// Who was just caught without calling UNO (their hand grew by 2 while they were exposed).
+function caughtId(prev, s) {
+  const before = prev && prev.vulnerable && prev.players.find(p => p.id === prev.vulnerable);
+  const now = before && s.players.find(p => p.id === before.id);
+  return now && now.n === before.n + 2 && !now.out ? now.id : null;
+}
+function newUno(prev, s) {
+  return prev ? s.players.find(p => p.uno && prev.players.find(q => q.id === p.id && !q.uno)) : null;
+}
 function reactSounds(prev, s) {
   if (s.winner) {
-    Sound.play(s.winner === s.you ? 'win' : 'lose');
+    if (!prev || !prev.winner) {
+      Sound.play(s.winner === s.you ? 'win' : 'lose');
+    }
     return;
   }
-  if (!prev) {
+  if (!prev || prev.winner) {
     Sound.play('join');
     if (s.turn === s.you) {
       Sound.play('turn', 0.4);
@@ -338,9 +428,15 @@ function reactSounds(prev, s) {
   } else if (s.dir !== prev.dir) {
     Sound.play('reverse');
   }
+  const caught = caughtId(prev, s);
   const handsGrew = s.hand.length > prev.hand.length || s.players.some((p, i) => prev.players[i] && p.n > prev.players[i].n);
-  if (handsGrew) {
+  if (caught) {
+    Sound.play('catch');
+  } else if (handsGrew) {
     Sound.play('card_draw', topChanged ? 0.25 : 0);
+  }
+  if (newUno(prev, s)) {
+    Sound.play('uno');
   }
   if (s.players.filter(p => p.out).length > prev.players.filter(p => p.out).length) {
     Sound.play('out', 0.3);
@@ -350,16 +446,50 @@ function reactSounds(prev, s) {
   }
 }
 
-function pickColor(title, fn) {
-  ask(title, Object.entries(NAMES).map(([c, n]) => [n, () => fn(c)]));
+// ---------- sending actions safely ----------
+// One action at a time: ignore extra clicks until the server answers (stops double clicks playing or drawing twice).
+let busy = false, busyTimer;
+function sendAction(event, payload) {
+  if (busy) {
+    return;
+  }
+  busy = true;
+  clearTimeout(busyTimer);
+  busyTimer = setTimeout(() => busy = false, 800);
+  socket.emit(event, payload);
+}
+function release() {
+  busy = false;
+  clearTimeout(busyTimer);
+}
+socket.on('err', release);
+const myTurn = () => !!state && !state.winner && state.turn === state.you;
+// Only the main (left) mouse button or a touch counts. Right and middle clicks do nothing.
+const mainButton = pointer => !(pointer && pointer.event && pointer.event.button > 0);
+
+function pickColor(title, fn, mandatory = false) {
+  const options = Object.entries(NAMES).map(([c, n]) => [n, () => {
+    if (!myTurn()) {
+      toast('It is not your turn');
+      return;
+    }
+    fn(c);
+  }]);
+  if (!mandatory) {
+    options.push(['Cancel', () => {}]);
+  }
+  ask(title, options);
 }
 function play(card) {
-  const send = extra => socket.emit('play', { card: card.id, ...extra });
+  if (!myTurn() || !state.playable.includes(card.id)) {
+    return;
+  }
+  const send = extra => sendAction('play', { card: card.id, ...extra });
   if (card.c === 'w' && card.v !== 'roul') {
     pickColor('Pick a color', color => send({ color }));
   } else if (card.v === '7' && state.hand.length > 1) {
     const others = state.players.filter(p => p.id !== state.you && !p.out);
-    ask('Swap hands with', others.map(p => [`${p.name} (${p.n} cards)`, () => send({ target: p.id })]));
+    ask('Swap hands with', [...others.map(p => [`${p.name} (${p.n} cards)`, () => send({ target: p.id })]), ['Cancel', () => {}]]);
   } else {
     send({});
   }
@@ -472,6 +602,62 @@ function label(x, y, text, color = '#fff') {
   return scene.add.text(x, y, text, { fontFamily: 'system-ui, sans-serif', resolution: 2, fontSize: '15px', fontStyle: 'bold', color, align: 'center', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5);
 }
 
+// Big word that pops up in the middle of the table (SKIP!, +6!, UNO! ...).
+function burst(text, color = '#ffd23f', slot = 0) {
+  const { width: W, height: H } = scene.scale;
+  const size = Math.round(Math.min(72, W / 7));
+  const t = scene.add.text(W / 2, H * 0.4 + slot * size * 1.05, text, {
+    fontFamily: 'Impact, sans-serif', fontSize: size + 'px', color, stroke: '#000', strokeThickness: 8, align: 'center', resolution: 2,
+  }).setOrigin(0.5).setDepth(50).setScale(0.2).setAngle(-8 + slot * 6);
+  scene.tweens.add({ targets: t, scale: 1.15, angle: 0, duration: 300, ease: 'Back.Out' });
+  scene.tweens.add({ targets: t, alpha: 0, y: t.y - 60, delay: 900, duration: 500, onComplete: () => t.destroy() });
+}
+function confetti() {
+  const { width: W, height: H } = scene.scale;
+  const colors = [0xe5252f, 0xffc400, 0x2bab46, 0x1272d9, 0xffffff, 0xc77dff];
+  for (let i = 0; i < 90; i++) {
+    const piece = scene.add.rectangle(Math.random() * W, -20, 8 + Math.random() * 8, 12 + Math.random() * 10, colors[i % colors.length]).setDepth(40);
+    scene.tweens.add({
+      targets: piece, y: H + 30, x: piece.x + (Math.random() - 0.5) * 160, angle: 360 * (Math.random() > 0.5 ? 2 : -2),
+      delay: Math.random() * 700, duration: 2000 + Math.random() * 1800, ease: 'Sine.easeIn', onComplete: () => piece.destroy(),
+    });
+  }
+}
+function announcements(s, prev) {
+  const out = [];
+  if (prev.top.id !== s.top.id) {
+    const v = s.top.v;
+    const value = { '+2': 2, '+4': 4, w4r: 4, w6: 6, w10: 10 }[v];
+    if (value) {
+      out.push([`${v === 'w4r' ? 'REVERSE ' : ''}${s.pending > value ? 'STACK ' : ''}+${s.pending}!`, '#ff5a5f']);
+    } else if (v === 'skip') {
+      out.push(['SKIP!', '#ffd23f']);
+    } else if (v === 'all') {
+      out.push(['SKIP ALL!', '#ffd23f']);
+    } else if (v === 'rev') {
+      out.push(['REVERSE!', '#5ac8fa']);
+    } else if (v === 'disc') {
+      out.push(['DROP COLOR!', '#ffb703']);
+    } else if (v === 'roul') {
+      out.push(['ROULETTE!', '#c77dff']);
+    } else if (v === '7' && s.log.some(l => l.includes('swapped'))) {
+      out.push(['SWAP!', '#c77dff']);
+    } else if (v === '0' && s.log.some(l => l.includes('passed'))) {
+      out.push(['PASS!', '#9ff5d6']);
+    }
+  }
+  if (newUno(prev, s)) {
+    out.push(['UNO!', '#ff3b3b']);
+  }
+  if (caughtId(prev, s)) {
+    out.push(['CAUGHT! +2', '#ff9f1c']);
+  }
+  if (s.players.filter(p => p.out).length > prev.players.filter(p => p.out).length) {
+    out.push(['OUT!', '#999999']);
+  }
+  return out;
+}
+
 // Arrows that travel around the table in the direction the turns are going.
 function directionRing(cx, cy, rx, ry, dir) {
   const g = scene.add.graphics();
@@ -479,7 +665,7 @@ function directionRing(cx, cy, rx, ry, dir) {
   const count = 8;
   const arrows = [];
   for (let k = 0; k < count; k++) {
-    arrows.push(scene.add.triangle(cx, cy, -8, -9, 11, 0, -8, 9, 0x9ff5d6, 0.8));
+    arrows.push(scene.add.triangle(cx, cy, -8, -9, 11, 0, -8, 9, T().arrow, 0.8));
   }
   const place = off => arrows.forEach((a, k) => {
     // screen angle grows clockwise, which is the direction of play when dir > 0
@@ -499,6 +685,7 @@ function draw() {
   }
   scene.tweens.killAll();
   scene.children.removeAll(true);
+  scene.cameras.main.setBackgroundColor(T().bg);
   const s = state;
   if (!s) {
     return;
@@ -514,8 +701,9 @@ function draw() {
   const cx = W / 2, cy = (TOP + handTop) / 2;
   const ry = Math.max(90, Math.min((handTop - TOP) / 2 - 36, (W / 2 - 48) * 1.4));
   const rx = Math.max(100, Math.min(W / 2 - 48, ry * 1.2));
-  scene.add.ellipse(cx, cy, rx * 2, ry * 2, 0x0f8a6a).setStrokeStyle(10, 0xffb703);
+  scene.add.ellipse(cx, cy, rx * 2, ry * 2, T().table).setStrokeStyle(10, T().rim);
   directionRing(cx, cy, rx * 0.74, ry * 0.74, s.dir);
+  $('unobar').style.bottom = Math.max(8, H - handTop + 8) + 'px';
 
   const mine = s.players.findIndex(p => p.id === s.you);
   const spots = {};
@@ -527,7 +715,7 @@ function draw() {
     spots[p.id] = { x, y };
     const turn = p.id === s.turn;
     const R = 25;
-    scene.add.circle(x, y, R, turn ? 0xffd23f : 0x17143a).setStrokeStyle(3, 0xffffff);
+    scene.add.circle(x, y, R, turn ? 0xffd23f : T().node).setStrokeStyle(3, 0xffffff);
     const key = 'av' + p.avatar;
     if (scene.textures.exists(key)) {
       scene.add.image(x, y, key).setDisplaySize(R * 2 - 4, R * 2 - 4).setAlpha(p.out ? 0.35 : 1);
@@ -537,15 +725,19 @@ function draw() {
       scene.tweens.add({ targets: ring, scale: 1.3, alpha: 0.2, duration: 700, repeat: -1 });
     }
     // card count badge on the corner of the icon
-    scene.add.circle(x + R * 0.75, y + R * 0.75, 11, p.out ? 0x555555 : 0x17143a).setStrokeStyle(2, 0xffffff);
-    label(x + R * 0.75, y + R * 0.75, p.out ? '✕' : String(p.n), turn ? '#ffd23f' : '#fff').setFontSize(13).setStroke('#000', 0);
+    scene.add.circle(x + R * 0.75, y + R * 0.75, 11, p.out ? 0x555555 : T().node).setStrokeStyle(2, T().rim);
+    label(x + R * 0.75, y + R * 0.75, p.out ? '✕' : String(p.n), p.out ? '#fff' : turn ? T().turnText : T().nodeText).setFontSize(13).setStroke('#000', 0);
+    if (p.uno && !p.out) {
+      const tag = label(x - R * 0.8, y - R * 0.8, 'UNO!', '#ff5a5f').setFontSize(13).setAngle(-12);
+      scene.tweens.add({ targets: tag, scale: 1.2, duration: 450, yoyo: true, repeat: -1 });
+    }
     label(x, y + R + 14, i ? p.name.slice(0, 10) : 'You', turn ? '#ffd23f' : '#fff');
   });
 
   [3, 2, 1].forEach(k => card(cx - cw * 0.62 - k * 3, cy - k * 3, cw));
   const pile = card(cx - cw * 0.62, cy, cw);
-  if (s.turn === s.you && !s.roulette && !s.mustPlay) {
-    pile.setInteractive({ useHandCursor: true }).on('pointerdown', () => socket.emit('draw'));
+  if (s.turn === s.you && !s.roulette && !s.mustPlay && (s.pending || !s.playable.length)) {
+    pile.setInteractive({ useHandCursor: true }).on('pointerdown', pointer => mainButton(pointer) && sendAction('draw'));
   }
   const tx = cx + cw * 0.62;
   glow(cw, HEX[s.color]).setPosition(tx, cy);
@@ -554,18 +746,39 @@ function draw() {
   });
   const top = card(tx, cy, cw, s.top);
   if (previous && previous.top.id !== s.top.id) {
-    const from = spots[previous.turn];
+    const from = spots[previous.turn] || { x: cx, y: cy };
     top.setPosition(from.x, from.y).setScale(0.5);
-    scene.tweens.add({ targets: top, x: tx, y: cy, scale: 1, angle: 360, duration: 350 });
+    scene.tweens.add({ targets: top, x: tx, y: cy, scale: 1, angle: 360, duration: 450, ease: 'Cubic.easeOut' });
     if (s.top.c === 'w' || s.top.v.startsWith('+')) {
-      scene.cameras.main.shake(200, 0.008);
+      scene.cameras.main.shake(250, 0.01);
     }
+  }
+  if (previous) {
+    // cards flying from the deck to any opponent who just drew
+    s.players.forEach(p => {
+      const before = previous.players.find(q => q.id === p.id);
+      const gained = before ? p.n - before.n : 0;
+      if (p.id === s.you || gained <= 0 || !spots[p.id]) {
+        return;
+      }
+      for (let k = 0; k < Math.min(gained, 6); k++) {
+        const flying = card(cx - cw * 0.62, cy, cw * 0.7).setDepth(30);
+        scene.tweens.add({
+          targets: flying, x: spots[p.id].x, y: spots[p.id].y, scale: 0.4, angle: (k % 2 ? 1 : -1) * (10 + k * 8), alpha: 0.2,
+          delay: k * 110, duration: 420, ease: 'Cubic.easeIn', onComplete: () => flying.destroy(),
+        });
+      }
+    });
+    announcements(s, previous).slice(0, 3).forEach(([text, color], slot) => burst(text, color, slot));
+  }
+  if (s.winner && !(previous && previous.winner)) {
+    confetti();
   }
   label(cx, cy - cw * 0.78 - 18, `${NAMES[s.color]} ${s.dir > 0 ? '↻' : '↺'}`);
   label(cx, cy - cw * 0.78 - 38, s.dir > 0 ? 'Clockwise ↻' : 'Counter-clockwise ↺', '#9ff5d6');
   let hint = '';
   if (s.turn === s.you) {
-    hint = s.mustPlay ? 'Play the card you drew' : 'Your turn';
+    hint = s.mustPlay ? 'Play the card you drew' : s.playable.length ? 'Your turn: play a card' : 'Nothing to play: tap the deck to draw';
   }
   if (s.pending) {
     hint = s.turn === s.you ? `Stack or take ${s.pending}` : `Stack: +${s.pending}`;
@@ -587,11 +800,11 @@ function draw() {
     const view = card(x, y, cw, c).setAlpha(ok || s.turn !== s.you ? 1 : 0.75);
     if (!old.has(c.id)) {
       view.setPosition(cx - cw * 0.62, cy);
-      scene.tweens.add({ targets: view, x, y, duration: 300, delay: Math.min(i * 30, 300) });
+      scene.tweens.add({ targets: view, x, y, duration: 380, delay: Math.min(i * 70, 700), ease: 'Cubic.easeOut' });
     }
     if (ok) {
       view.addAt(glow(cw, 0xfff36b), 0);
-      view.setInteractive({ useHandCursor: true }).on('pointerdown', () => play(c));
+      view.setInteractive({ useHandCursor: true }).on('pointerdown', pointer => mainButton(pointer) && play(c));
       view.on('pointerover', () => scene.tweens.add({ targets: view, y: y - 16, scale: 1.12, duration: 120 }));
       view.on('pointerout', () => scene.tweens.add({ targets: view, y, scale: 1, duration: 120 }));
     }
@@ -603,6 +816,8 @@ new Phaser.Game({
   scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
   scene: { create() {
     scene = this;
+    this.input.mouse.disableContextMenu();
+    this.cameras.main.setBackgroundColor(T().bg);
     this.scale.on('resize', () => {
       previous = state;
       draw();

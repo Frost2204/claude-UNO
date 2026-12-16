@@ -1,4 +1,22 @@
-{"name":"no-mercy","version":"1.0.0","private":true,
-"scripts":{"build":"tsc","start":"node dist/server.js","test":"node test/bots.mjs"},
-"dependencies":{"express":"^4.21.0","socket.io":"^4.8.0","phaser":"^3.87.0"},
-"devDependencies":{"typescript":"^5.6.0","@types/express":"^4.17.21","@types/node":"^22.0.0","socket.io-client":"^4.8.0"}}
+{
+ "name": "no-mercy",
+ "version": "1.0.0",
+ "private": true,
+ "scripts": {
+  "build": "tsc",
+  "start": "node dist/server.js",
+  "test": "node test/bots.mjs",
+  "test:rematch": "node test/rematch.mjs"
+ },
+ "dependencies": {
+  "express": "^4.21.0",
+  "socket.io": "^4.8.0",
+  "phaser": "^3.87.0"
+ },
+ "devDependencies": {
+  "typescript": "^5.6.0",
+  "@types/express": "^4.17.21",
+  "@types/node": "^22.0.0",
+  "socket.io-client": "^4.8.0"
+ }
+}
