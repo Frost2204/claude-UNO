@@ -204,9 +204,6 @@ export class Game {
     if (this.roulette || this.must !== null) {
       throw new Error('You cannot draw now');
     }
-    if (!this.pending && me.hand.some(c => this.playable(c))) {
-      throw new Error('You have a card to play, so you cannot draw');
-    }
     if (this.pending) {
       this.log.push(`${me.name} draws ${this.pending}`);
       this.give(me, this.pending);

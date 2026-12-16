@@ -198,6 +198,7 @@ function renderLog(s) {
   lb.classList.toggle('off', !logOn);
   lb.textContent = logOn ? '📜 Log: on' : '📜 Log: off';
   $('histbtn').hidden = !s;
+  $('leavebtn').hidden = !s || !!s.winner;
   const p = $('logpanel');
   p.hidden = !s || !logOn || !s.log.length;
   if (!p.hidden) {
@@ -229,6 +230,7 @@ $('logbtn').onclick = () => {
   store.set('log', logOn ? '1' : '0');
   renderLog(state);
 };
+$('leavebtn').onclick = () => ask('Leave this game?\nYou will be out of the match.', [['Leave game', leaveRoom], ['Stay', () => {}]]);
 $('histbtn').onclick = () => {
   const open = $('histpanel').hidden;
   $('sndpanel').hidden = true;
@@ -404,6 +406,7 @@ $('uno').onclick = () => socket.emit('uno');
 $('catch').onclick = () => socket.emit('catch');
 $('wins').onclick = () => $('winspanel').hidden = !$('winspanel').hidden;
 function hideHud() {
+  $('leavebtn').hidden = true;
   $('histpanel').hidden = true;
   $('logpanel').hidden = true;
   $('logbtn').hidden = true;
@@ -792,7 +795,9 @@ function draw() {
 
   // round table: center of the free area above the hand
   const cx = W / 2, cy = (TOP + handTop) / 2;
-  const ry = Math.max(90, Math.min((handTop - TOP) / 2 - 36, (W / 2 - 48) * 1.4));
+  const BASE = Math.max(28, Math.min(40, W / 13));
+  // leave room for the player circle + name plate at the bottom (above the hand) and the arrow at the top
+  const ry = Math.max(80, Math.min((handTop - TOP) / 2 - BASE - 46, (W / 2 - 48) * 1.4));
   const rx = Math.max(100, Math.min(W / 2 - 48, ry * 1.2));
   scene.add.ellipse(cx, cy, rx * 2, ry * 2, T().table).setStrokeStyle(10, T().rim);
   directionRing(cx, cy, rx * 0.74, ry * 0.74, s.dir);
@@ -801,7 +806,6 @@ function draw() {
   const mine = s.players.findIndex(p => p.id === s.you);
   const spots = {};
   const th = T();
-  const BASE = Math.max(28, Math.min(40, W / 13));
   s.players.forEach((_, i) => {
     const p = s.players[(mine + i) % s.players.length];
     const a = Math.PI / 2 + i * 2 * Math.PI / s.players.length;
@@ -858,8 +862,10 @@ function draw() {
 
   [3, 2, 1].forEach(k => card(cx - cw * 0.62 - k * 3, cy - k * 3, cw));
   const pile = card(cx - cw * 0.62, cy, cw);
-  if (s.turn === s.you && !s.roulette && !s.mustPlay && (s.pending || !s.playable.length)) {
-    pile.addAt(glow(cw, T().accent), 0);
+  if (s.turn === s.you && !s.roulette && !s.mustPlay) {
+    if (s.pending || !s.playable.length) {
+      pile.addAt(glow(cw, T().accent), 0); // glows when drawing is your only move
+    }
     pile.setInteractive({ useHandCursor: true }).on('pointerdown', pointer => mainButton(pointer) && sendAction('draw'));
   }
   const tx = cx + cw * 0.62;
@@ -901,7 +907,7 @@ function draw() {
   label(cx, cy - cw * 0.78 - 38, s.dir > 0 ? 'Clockwise ↻' : 'Counter-clockwise ↺', '#9ff5d6');
   let hint = '';
   if (s.turn === s.you) {
-    hint = s.mustPlay ? 'You can play the card you drew, or keep it and skip' : s.playable.length ? 'Your turn: play a card' : 'Nothing to play: tap the deck to draw a card';
+    hint = s.mustPlay ? 'You can play the card you drew, or keep it and skip' : s.playable.length ? 'Your turn: play a card, or tap the deck to draw' : 'Nothing to play: tap the deck to draw a card';
   }
   if (s.pending) {
     hint = s.turn === s.you ? `Stack or take ${s.pending}` : `Stack: +${s.pending}`;

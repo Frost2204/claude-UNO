@@ -19,7 +19,7 @@ Keep PORT=3000 when using Compose. Logs: `docker compose logs -f`. Rooms are in 
 ## Rules (edit `src/rules.ts`)
 - 168 cards, 7 each. Match color or symbol, or play a wild.
 - Draw cards stack with an equal or higher value.
-- With nothing to play, tap the deck: you draw ONE card, and it can be any card. If it can be played you may play it or keep it and press "Keep card & skip turn". If it cannot be played, your turn ends. (The official No Mercy rule is to draw until you can play; this version uses the normal one-draw rule.) You cannot draw while you hold a playable card (taking a stacked +cards penalty is always allowed).
+- With nothing to play, tap the deck: you draw ONE card, and it can be any card. If it can be played you may play it or keep it and press "Keep card & skip turn". If it cannot be played, your turn ends. (The official No Mercy rule is to draw until you can play; this version uses the normal one-draw rule.) You may also draw when you hold a playable card (taking a stacked +cards penalty is always allowed).
 - 7 swaps hands; 0 passes all hands in the direction of play.
 - Color roulette: the next player picks a color and draws until it appears.
 - 25 or more cards eliminates you. Empty your hand or be the last player to win.
