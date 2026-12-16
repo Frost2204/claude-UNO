@@ -4,10 +4,11 @@ import { Server, Socket } from 'socket.io';
 import { randomUUID } from 'crypto';
 import path from 'path';
 import { Game } from './engine';
+import { Level, LEVELS, chooseMove, thinkTime, catchTime, UNO_CHANCE, CATCH_CHANCE } from './bot';
 import { RULES } from './rules';
 
-type Seat = { id: string; token: string; name: string; avatar: number; wins: number; rematch: boolean; ready: boolean; sid: string | null; timer?: NodeJS.Timeout };
-type Room = { id: string; max: number; seats: Seat[]; game?: Game; counted?: boolean };
+type Seat = { id: string; token: string; name: string; avatar: number; wins: number; rematch: boolean; ready: boolean; sid: string | null; timer?: NodeJS.Timeout; bot?: Level };
+type Room = { id: string; max: number; seats: Seat[]; game?: Game; counted?: boolean; solo?: boolean; botTimer?: NodeJS.Timeout; catchKey?: string };
 
 const PORT = Number(process.env.PORT || 3000);
 const GRACE = Number(process.env.RECONNECT_SECONDS || 60) * 1000;
@@ -19,8 +20,9 @@ const http = createServer(app);
 const io = new Server(http, { maxHttpBufferSize: 4096 });
 const rooms = new Map<string, Room>();
 
-const list = () => [...rooms.values()].filter(r => !r.game?.winner).map(r => ({
-  id: r.id, host: r.seats[0]?.name, n: r.seats.length, max: r.max, started: !!r.game,
+const humanHost = (r: Room) => r.seats.find(s => !s.bot);
+const list = () => [...rooms.values()].filter(r => !r.game?.winner && !r.solo).map(r => ({
+  id: r.id, host: humanHost(r)?.name, n: r.seats.length, max: r.max, started: !!r.game,
 }));
 const AVATARS = 10;
 const cleanAvatar = (v: unknown) => {
@@ -28,6 +30,99 @@ const cleanAvatar = (v: unknown) => {
   return n >= 0 && n < AVATARS ? n : 0;
 };
 const lobbyUpdate = () => io.emit('rooms', list());
+const cleanLevel = (v: unknown): Level => (LEVELS.includes(v as Level) ? (v as Level) : 'medium');
+const BOT_NAMES = ['Pixel', 'Turbo', 'Nova', 'Bolt', 'Echo', 'Mochi', 'Zippy', 'Blip', 'Juno', 'Rex', 'Pip', 'Waffles'];
+
+function addBot(room: Room, level: Level) {
+  if (room.game || room.seats.length >= room.max) {
+    throw new Error('The room is full');
+  }
+  const used = new Set(room.seats.map(s => s.name));
+  const free = BOT_NAMES.filter(n => !used.has(n));
+  const name = (free.length ? free : BOT_NAMES)[Math.floor(Math.random() * (free.length || BOT_NAMES.length))];
+  room.seats.push({
+    id: randomUUID().slice(0, 8), token: 'bot:' + randomUUID(), name, avatar: Math.floor(Math.random() * AVATARS), wins: 0,
+    rematch: true, ready: true, sid: null, bot: level,
+  });
+}
+
+// ---------- bots ----------
+function botAct(room: Room, seat: Seat, game: Game) {
+  if (room.game !== game || game.winner || game.current.id !== seat.id) {
+    return;
+  }
+  const level = seat.bot!;
+  const move = chooseMove(game, seat.id, level);
+  const me = game.current;
+  if (move.t === 'play' && me.hand.length === 2 && !me.uno && Math.random() < UNO_CHANCE[level]) {
+    game.callUno(seat.id);
+  }
+  const before = game.sizes();
+  try {
+    if (move.t === 'play') {
+      game.play(seat.id, move.card, move.color, move.target);
+    } else if (move.t === 'roulette') {
+      game.chooseRoulette(seat.id, move.color);
+    } else if (move.t === 'pass') {
+      game.pass(seat.id);
+    } else {
+      game.draw(seat.id);
+    }
+  } catch {
+    // never let a bot stall the match
+    try {
+      game.draw(seat.id);
+    } catch {
+      try {
+        game.pass(seat.id);
+      } catch {
+        game.forfeit(seat.id);
+      }
+    }
+  }
+  game.afterAction(before, seat.id);
+  sync(room);
+}
+
+function botTick(room: Room) {
+  const g = room.game;
+  if (!g || g.winner || rooms.get(room.id) !== room) {
+    return;
+  }
+  // bots may catch a player who forgot to say UNO
+  if (g.vulnerable) {
+    const key = `${g.vulnerable}:${g.pile.length}:${g.log.length}`;
+    if (room.catchKey !== key) {
+      room.catchKey = key;
+      const target = g.vulnerable;
+      for (const b of room.seats.filter(s => s.bot && s.id !== target)) {
+        const alive = g.players.find(p => p.id === b.id && !p.out);
+        if (alive && Math.random() < CATCH_CHANCE[b.bot!]) {
+          setTimeout(() => {
+            if (rooms.get(room.id) !== room || room.game !== g || g.winner || g.vulnerable !== target) {
+              return;
+            }
+            try {
+              g.catchUno(b.id);
+              sync(room);
+            } catch {}
+          }, catchTime(b.bot!));
+          break;
+        }
+      }
+    }
+  }
+  const seat = room.seats.find(s => s.id === g.current.id);
+  if (!seat?.bot || room.botTimer) {
+    return;
+  }
+  room.botTimer = setTimeout(() => {
+    room.botTimer = undefined;
+    if (rooms.get(room.id) === room) {
+      botAct(room, seat, g);
+    }
+  }, thinkTime(seat.bot));
+}
 
 function sync(room: Room) {
   const g = room.game;
@@ -55,33 +150,36 @@ function sync(room: Room) {
       if (g.winner) {
         view.over = {
           present: room.seats.filter(x => x.sid).map(x => x.id),
-          votes: room.seats.filter(x => x.rematch).map(x => x.id),
+          votes: room.seats.filter(x => x.sid && x.rematch).map(x => x.id),
+          others: room.seats.filter(x => x.bot).length,
         };
       }
       io.to(s.sid).emit('state', view);
     } else {
       io.to(s.sid).emit('lobby', {
-        you: s.id, max: room.max, room: room.id, host: room.seats[0].id,
-        players: room.seats.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, ready: p.ready })),
+        you: s.id, max: room.max, room: room.id, host: humanHost(room)?.id,
+        players: room.seats.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, ready: p.ready, bot: p.bot ?? null })),
       });
     }
   }
+  botTick(room);
 }
 
 function maybeRematch(room: Room) {
   if (!room.game?.winner) {
     return;
   }
-  const here = room.seats.filter(s => s.sid);
-  if (here.length < RULES.minPlayers || !here.every(s => s.rematch)) {
+  const here = room.seats.filter(s => s.sid || s.bot);
+  if (here.length < RULES.minPlayers || !here.every(s => s.bot || s.rematch)) {
     return;
   }
-  room.seats.filter(s => !s.sid).forEach(s => clearTimeout(s.timer));
+  room.seats.filter(s => !s.sid && !s.bot).forEach(s => clearTimeout(s.timer));
   room.seats = here;
   room.seats.forEach(s => {
-    s.rematch = false;
-    s.ready = false;
+    s.rematch = !!s.bot;
+    s.ready = !!s.bot;
   });
+  room.catchKey = undefined;
   room.game = new Game(room.seats);
   room.counted = false;
   lobbyUpdate();
@@ -109,9 +207,10 @@ function leave(room: Room, seat: Seat) {
     maybeStart(room);
   }
   const finished = !!room.game?.winner;
-  const occupied = room.seats.some(s => s.sid || (room.game && !finished && s.token));
+  const occupied = room.seats.some(s => !s.bot && (s.sid || (room.game && !finished && s.token)));
   if (!occupied) {
     room.seats.forEach(s => clearTimeout(s.timer));
+    clearTimeout(room.botTimer);
     rooms.delete(room.id);
   } else {
     sync(room);
@@ -174,9 +273,43 @@ io.on('connection', (socket: Socket) => {
     const open = [...rooms.values()].filter(r => !r.game && r.seats.length < r.max);
     join(open[Math.floor(Math.random() * open.length)] ?? fresh(4), d.name, d.avatar);
   });
+  on('solo', d => {
+    const bots = Math.min(RULES.maxPlayers - 1, Math.max(1, Math.floor(Number(d.bots)) || 1));
+    const level = cleanLevel(d.level);
+    const r = fresh(bots + 1);
+    r.solo = true;
+    join(r, d.name, d.avatar);
+    for (let i = 0; i < bots; i++) {
+      addBot(r, level);
+    }
+    r.game = new Game(r.seats);
+    sync(r);
+  });
+  on('addbot', d => {
+    if (!active() || room!.game) {
+      return;
+    }
+    if (humanHost(room!) !== seat) {
+      throw new Error('Only the host can add bots');
+    }
+    addBot(room!, cleanLevel(d.level));
+    lobbyUpdate();
+    sync(room!);
+  });
+  on('removebot', d => {
+    if (!active() || room!.game) {
+      return;
+    }
+    if (humanHost(room!) !== seat) {
+      throw new Error('Only the host can remove bots');
+    }
+    room!.seats = room!.seats.filter(s => !(s.bot && s.id === d.id));
+    lobbyUpdate();
+    sync(room!);
+  });
   on('rejoin', d => {
     for (const r of rooms.values()) {
-      const s = r.seats.find(x => x.token && x.token === d.token);
+      const s = r.seats.find(x => !x.bot && x.token && x.token === d.token);
       if (s) {
         clearTimeout(s.timer);
         room = r;
@@ -203,6 +336,7 @@ io.on('connection', (socket: Socket) => {
   });
   act('play', (g, id, d) => g.play(id, Number(d.card), d.color, d.target));
   act('draw', (g, id) => g.draw(id));
+  act('pass', (g, id) => g.pass(id));
   act('roulette', (g, id, d) => g.chooseRoulette(id, d.color));
   act('uno', (g, id) => g.callUno(id), false);
   act('catch', (g, id) => g.catchUno(id), false);
@@ -226,7 +360,7 @@ io.on('connection', (socket: Socket) => {
     if (!active() || room!.game) {
       return;
     }
-    if (room!.seats[0] !== seat) {
+    if (humanHost(room!) !== seat) {
       throw new Error('Only the host can start');
     }
     if (room!.seats.length < RULES.minPlayers) {

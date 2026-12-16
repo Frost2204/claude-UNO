@@ -6,7 +6,9 @@
   "build": "tsc",
   "start": "node dist/server.js",
   "test": "node test/bots.mjs",
-  "test:rematch": "node test/rematch.mjs"
+  "test:rematch": "node test/rematch.mjs",
+  "test:rules": "node test/rules.mjs",
+  "test:solo": "node test/solo.mjs"
  },
  "dependencies": {
   "express": "^4.21.0",

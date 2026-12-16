@@ -2,8 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>No Mercy</title>
 <style>
-:root{--text:#fff;--bg:radial-gradient(circle at 50% 35%,#35307a,#12102e 75%);--modal:#08071ae6}
-[data-theme=light]{--text:#1b1740;--bg:radial-gradient(circle at 50% 35%,#ffffff,#d6d0ff 80%);--modal:#f1eeffee}
+:root{--text:#fff;--bg:radial-gradient(circle at 50% 35%,#35307a,#12102e 75%);--modal:#08071ae6;--btn1:#ffe066;--btn2:#ffb703;--accent:#ffd23f}
 body{margin:0;background:#3b0d18;color:var(--text);font:16px system-ui,sans-serif;overflow:hidden}
 #game{position:fixed;inset:0}
 .panel{position:fixed;inset:0;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding:24px;background:#3b0d18}
@@ -13,8 +12,6 @@ input,select,button{font:inherit;padding:11px 16px;border-radius:8px;border:0;wi
 button{background:#ffd23f;color:#220;font-weight:700;cursor:pointer}
 button:disabled{opacity:.5}
 #modal{background:#000c;justify-content:center}
-#toast{position:fixed;top:8px;left:50%;transform:translateX(-50%);background:#000c;border-radius:8px;padding:6px 12px;z-index:9;text-align:center}
-#toast:empty{display:none}
 .sheet{width:min(360px,100%);display:flex;flex-direction:column;gap:10px;margin:auto;background:#fff;color:#2a0a12;padding:20px;border-radius:16px;box-sizing:border-box}
 .sheet h2,.sheet p{margin:0;text-align:center}
 .sheet input,.sheet button{width:100%}
@@ -25,15 +22,24 @@ button.quiet{background:none;border:2px solid #2a0a12}
 body,.panel{background:var(--bg)}
 #modal{background:var(--modal);white-space:pre-line;font-size:22px;font-weight:700;text-align:center;line-height:1.5}
 #modal button{font-size:16px}
-button{background:linear-gradient(#ffe066,#ffb703);box-shadow:0 3px 0 #a86b00}
+button{background:linear-gradient(var(--btn1),var(--btn2));color:#220;box-shadow:0 3px 0 color-mix(in srgb,var(--btn2) 55%,#000)}
 .sheet{color:#17143a}
 button.quiet{background:#fff;box-shadow:none}
 #edit{position:fixed;top:8px;right:8px;width:auto;padding:7px 10px;font-size:13px;z-index:5}
 #edit[hidden]{display:none}
 #rename{z-index:8}
-#toast{color:#fff;top:8px;pointer-events:auto;cursor:grab;touch-action:none;user-select:none;max-width:min(92vw,520px);font-size:14px;z-index:20}
+#toast{position:fixed;top:56px;left:50%;transform:translateX(-50%);width:min(92vw,380px);background:#0b0a1fed;color:#fff;border:1px solid #ffffff33;border-radius:12px;overflow:hidden;box-shadow:0 8px 22px #0009;text-align:left;cursor:grab;touch-action:none;user-select:none;z-index:20}
+#toast:empty{display:none}
 #toast.drag{cursor:grabbing}
-#toast::before{content:'⠿ ';opacity:.6}
+#toast .grip{display:flex;justify-content:space-between;gap:10px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.7;padding:6px 12px;background:#ffffff14}
+#toast .ln{padding:6px 12px;font-size:14px;line-height:1.3;opacity:.62;overflow-wrap:anywhere;border-top:1px solid #ffffff12}
+#toast .ln:last-child{opacity:1;font-weight:700;color:var(--accent)}
+#turnbar{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:19;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 230px);padding:5px 16px 5px 6px;border-radius:999px;background:#0b0a1fe0;color:#fff;font-weight:800;font-size:15px;border:2px solid #ffffff44;white-space:nowrap;box-shadow:0 4px 14px #0008}
+#turnbar img{width:30px;height:30px;border-radius:50%;flex:none;background:#fff3}
+#turnbar span{overflow:hidden;text-overflow:ellipsis}
+#turnbar.mine{background:var(--accent);color:#1b1230;border-color:#fff;font-size:17px;animation:glowbar 1s ease-in-out infinite}
+@keyframes glowbar{50%{transform:translateX(-50%) scale(1.07);box-shadow:0 0 22px var(--accent)}}
+#turnbar[hidden]{display:none}
 .avatars{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:min(320px,80vw)}
 .avatars img{width:100%;aspect-ratio:1;border-radius:50%;border:3px solid transparent;cursor:pointer;box-sizing:border-box;background:#fff2;transition:transform .12s}
 .avatars img:hover{transform:scale(1.08)}
@@ -45,6 +51,21 @@ button.quiet{background:#fff;box-shadow:none}
 .seat img{width:34px;height:34px;border-radius:50%;flex:none}
 #snd{position:fixed;top:8px;left:8px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
 #theme{position:fixed;top:8px;left:56px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
+#themepanel{position:fixed;top:46px;left:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px;width:236px;max-height:calc(100vh - 60px);overflow:auto;box-shadow:0 6px 20px #0008}
+#themepanel[hidden]{display:none}
+#themepanel h3{margin:0 0 4px;text-align:center;font-size:15px}
+#themepanel button.pal{display:flex;align-items:center;gap:10px;width:100%;padding:7px 9px;background:#f4f2ff;box-shadow:none;border:2px solid transparent;text-align:left;font-size:14px;color:#17143a}
+#themepanel button.pal.sel{border-color:#17143a;background:#fff}
+#themepanel .dots{display:flex;flex:none}
+#themepanel .dots i{width:18px;height:18px;border-radius:50%;margin-left:-5px;border:2px solid #fff;box-shadow:0 0 0 1px #0003}
+#themepanel .dots i:first-child{margin-left:0}
+#themepanel .pal span{flex:1}
+.seat .mini{width:auto;padding:3px 9px;font-size:13px;box-shadow:none;background:#fff;border:2px solid #17143a}
+.botrow{display:flex;gap:8px}
+.botrow select{flex:1;width:auto;border:2px solid #ccc;background:#fff;color:#17143a}
+.botrow button{width:auto;flex:none}
+.row2{display:flex;gap:8px;width:min(320px,80vw)}
+.row2 select{flex:1;width:auto;min-width:0}
 #wins{position:fixed;top:46px;right:8px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
 #winspanel{position:fixed;top:84px;right:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px 14px;width:210px;box-shadow:0 6px 20px #0008;box-sizing:border-box}
 #winspanel h3{margin:0 0 8px;text-align:center}
@@ -70,12 +91,17 @@ button.quiet{background:#fff;box-shadow:none}
 <p class="hint">Choose your icon</p><div id="avatars" class="avatars"></div>
 <select id="max" aria-label="Player limit"><option value="2">2 players</option><option value="3">3 players</option><option value="4" selected>4 players</option><option value="5">5 players</option><option value="6">6 players</option></select>
 <button id="create">Create room</button><button id="random">Join random room</button>
+<h3 style="margin:8px 0 0">Play with bots</h3>
+<div class="row2"><select id="botn" aria-label="Number of bots"><option value="1">1 bot</option><option value="2">2 bots</option><option value="3" selected>3 bots</option><option value="4">4 bots</option><option value="5">5 bots</option></select>
+<select id="botlvl" aria-label="Bot difficulty"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></div>
+<button id="solo">🤖 Play vs bots</button>
 <h3>Public rooms</h3><div id="rooms"></div></div>
 <div id="lobby" class="panel" hidden></div>
 <div id="modal" class="panel" hidden></div>
 <button id="edit" hidden>✎ Profile</button>
 <div id="rename" class="panel" hidden><div class="sheet"><h2>Your profile</h2><input id="newname" maxlength="16" aria-label="New name"><p class="hint">Icon</p><div id="newavatars" class="avatars"></div><button id="save">Save</button><button id="cancel" class="quiet">Cancel</button></div></div>
-<button id="snd" aria-label="Sound settings">🔊</button><button id="theme" aria-label="Switch dark or light theme">🌙</button>
+<button id="snd" aria-label="Sound settings">🔊</button><button id="theme" aria-label="Choose a color theme">🎨</button>
+<div id="themepanel" hidden></div><div id="turnbar" hidden></div>
 <button id="wins" hidden>🏆 Wins</button><div id="winspanel" hidden></div>
 <div id="unobar" hidden><button id="catch" hidden>Catch!</button><button id="uno" hidden>UNO!</button></div>
 <div id="sndpanel" hidden><label>Sound volume <span id="volnum">70</span></label><input id="vol" type="range" min="0" max="100" step="1" aria-label="Sound effects volume"><button id="mute" class="quiet">Mute</button></div>

@@ -19,7 +19,7 @@ Keep PORT=3000 when using Compose. Logs: `docker compose logs -f`. Rooms are in 
 ## Rules (edit `src/rules.ts`)
 - 168 cards, 7 each. Match color or symbol, or play a wild.
 - Draw cards stack with an equal or higher value.
-- With nothing to play, draw until you can, then play that card. You cannot draw while you hold a playable card (taking a stacked +cards penalty is always allowed).
+- With nothing to play, tap the deck: you draw ONE card, and it can be any card. If it can be played you may play it or keep it and press "Keep card & skip turn". If it cannot be played, you draw again. You cannot draw while you hold a playable card (taking a stacked +cards penalty is always allowed).
 - 7 swaps hands; 0 passes all hands in the direction of play.
 - Color roulette: the next player picks a color and draws until it appears.
 - 25 or more cards eliminates you. Empty your hand or be the last player to win.
@@ -32,7 +32,15 @@ Keep PORT=3000 when using Compose. Logs: `docker compose logs -f`. Rooms are in 
 - The 🔊 button (top left) opens the volume slider and mute. The setting is remembered in the browser.
 - Profile icons are in `public/avatars` (10 SVG files). Add more by dropping a file there and adding its name to `AVATARS` in `public/game.js`, and raising `AVATARS` in `src/server.ts`.
 - Pick an icon on the first screen. Change it any time with the ✎ Profile button (lobby or game).
-- The 🌙/☀️ button switches the dark and light theme (remembered in the browser).
-- The game log at the top can be dragged anywhere. The arrows around the table show which way turns are going.
+- The 🎨 button (top left) opens 10 color themes, each a matching dark or light combo (remembered in the browser). Edit `PALETTES` in `public/game.js` to add your own.
+- A big banner at the top and a glowing gold player circle with an arrow show whose turn it is.
+- The game log lists one event per line. Drag it anywhere, tap it to close it. The arrows around the table show which way turns are going.
+
+## Bots
+- Menu: choose how many bots (1-5) and the difficulty, then press "Play vs bots".
+- Lobby: the host can add or remove bots with a difficulty each (Easy, Medium, Hard), mixed with real players.
+- Easy plays random legal cards and often forgets UNO. Medium keeps wilds, plays its main color and attacks a low-card player. Hard also times attacks, swaps/passes hands only when it helps, calls UNO every time and catches players who forget. Bots never see other hands.
+- Code: `src/bot.ts`. `BOT_SPEED=10` makes bots 10x faster (for tests).
+- Tests: `npm run test:rules` (draw rules), `npm run test:solo` (a full match against bots, needs the server running).
 
 A disconnected player has 60 seconds to return (refresh in the same tab). A connected player who never moves will stall the match.

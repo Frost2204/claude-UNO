@@ -2,8 +2,14 @@ import { randomInt } from 'crypto';
 import { RULES } from './rules';
 
 export type Card = { id: number; c: string; v: string };
-export type Player = { id: string; name: string; avatar: number; wins: number; uno: boolean; hand: Card[]; out: boolean };
+export type Player = { id: string; name: string; avatar: number; wins: number; uno: boolean; hand: Card[]; out: boolean; bot?: string };
 const COLORS = ['r', 'y', 'g', 'b'];
+const COLOR_NAME: Record<string, string> = { r: 'Red', y: 'Yellow', g: 'Green', b: 'Blue' };
+const VALUE_NAME: Record<string, string> = { skip: 'Skip', all: 'Skip All', rev: 'Reverse', disc: 'Discard All', w4r: 'Wild Reverse +4', w6: 'Wild +6', w10: 'Wild +10', roul: 'Color Roulette' };
+export function cardName(c: Card) {
+  const v = VALUE_NAME[c.v] ?? c.v;
+  return c.c === 'w' ? v : `${COLOR_NAME[c.c]} ${v}`;
+}
 
 function shuffle<T>(a: T[]): T[] {
   for (let i = a.length - 1; i > 0; i--) {
@@ -28,7 +34,7 @@ export class Game {
   log: string[] = [];
   vulnerable: string | null = null; // player with 1 card who has not called UNO, can be caught
 
-  constructor(seats: { id: string; name: string; avatar: number; wins?: number }[]) {
+  constructor(seats: { id: string; name: string; avatar: number; wins?: number; bot?: string }[]) {
     let id = 0;
     const add = (c: string, v: string, n: number) => {
       for (let i = 0; i < n; i++) {
@@ -38,7 +44,7 @@ export class Game {
     COLORS.forEach(c => Object.entries(RULES.perColor).forEach(([v, n]) => add(c, v, n)));
     Object.entries(RULES.wilds).forEach(([v, n]) => add('w', v, n));
     shuffle(this.deck);
-    this.players = seats.map(s => ({ id: s.id, name: s.name, avatar: s.avatar, wins: s.wins ?? 0, uno: false, out: false, hand: this.deck.splice(0, RULES.handSize) }));
+    this.players = seats.map(s => ({ id: s.id, name: s.name, avatar: s.avatar, wins: s.wins ?? 0, bot: s.bot, uno: false, out: false, hand: this.deck.splice(0, RULES.handSize) }));
     const first = this.deck.findIndex(c => /^[1-689]$/.test(c.v));
     this.pile.push(...this.deck.splice(first, 1));
     this.color = this.pile[0].c;
@@ -131,7 +137,7 @@ export class Game {
     } else if (card.v !== 'roul') {
       this.color = color!;
     }
-    this.log.push(`${me.name} played a card`);
+    this.log.push(`${me.name} played ${cardName(card)}${card.c === 'w' && card.v !== 'roul' ? ` and chose ${COLOR_NAME[color!]}` : ''}`);
     if (card.v === 'disc') {
       const same = me.hand.filter(c => c.c === card.c);
       me.hand = me.hand.filter(c => c.c !== card.c);
@@ -181,6 +187,8 @@ export class Game {
     }
   }
 
+  // Draws ONE card from the deck. It can be any card. If it can be played, the player may play it
+  // or keep it and pass (see pass()). If it cannot be played, the player draws again.
   draw(pid: string) {
     this.check(pid);
     const me = this.current;
@@ -194,23 +202,42 @@ export class Game {
       this.log.push(`${me.name} draws ${this.pending}`);
       this.give(me, this.pending);
       this.pending = 0;
-    } else {
-      while (me.hand.length < RULES.mercyLimit) {
-        const c = this.take();
-        if (!c) {
-          break;
-        }
-        me.hand.push(c);
-        if (this.playable(c) && me.hand.length < RULES.mercyLimit) {
-          this.must = c.id;
-          return;
-        }
+      this.mercy();
+      if (!this.winner) {
+        this.advance();
       }
+      return;
     }
-    this.mercy();
-    if (!this.winner) {
+    const c = this.take();
+    if (!c) {
+      this.log.push(`${me.name} cannot draw, the deck is empty`);
       this.advance();
+      return;
     }
+    me.hand.push(c);
+    this.log.push(`${me.name} drew a card`);
+    this.mercy();
+    if (this.winner) {
+      return;
+    }
+    if (me.out) {
+      this.advance();
+      return;
+    }
+    if (this.playable(c)) {
+      this.must = c.id; // play it now or keep it and pass
+    }
+  }
+
+  // After drawing a playable card the player may keep it and end the turn.
+  pass(pid: string) {
+    this.check(pid);
+    if (this.must === null || this.roulette) {
+      throw new Error('You can only skip after drawing a playable card');
+    }
+    this.log.push(`${this.current.name} kept the card and passed`);
+    this.must = null;
+    this.advance();
   }
 
   chooseRoulette(pid: string, color: string) {
@@ -315,9 +342,9 @@ export class Game {
     return {
       you: pid, hand: me.hand,
       playable: mine && !this.roulette ? me.hand.filter(c => this.playable(c)).map(c => c.id) : [],
-      players: this.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, wins: p.wins, uno: p.uno && p.hand.length <= 2, n: p.hand.length, out: p.out })),
+      players: this.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, wins: p.wins, bot: p.bot ?? null, uno: p.uno && p.hand.length <= 2, n: p.hand.length, out: p.out })),
       turn: this.current.id, dir: this.dir, top: this.top, under: this.pile.slice(-5, -1), color: this.color, pending: this.pending,
-      vulnerable: this.vulnerable, roulette: this.roulette, mustPlay: this.must !== null, winner: this.winner, log: this.log.slice(-3),
+      vulnerable: this.vulnerable, roulette: this.roulette, mustPlay: this.must !== null, winner: this.winner, log: this.log.slice(-5),
     };
   }
 }

@@ -4,34 +4,74 @@ const HEX = { r: 0xe5252f, y: 0xffc400, g: 0x2bab46, b: 0x1272d9, w: 0x111111 };
 const NAMES = { r: 'Red', y: 'Yellow', g: 'Green', b: 'Blue' };
 const LABEL = { skip: 'SKIP', all: 'SKIP\nALL', rev: 'REV', disc: 'DROP\nCOLOR', w4r: 'REV\n+4', w6: '+6', w10: '+10', roul: 'COLOR\nSPIN' };
 let state = null, previous = null, scene = null, toastTimer, toastHeld = false;
-const TOP = 64; // space kept free at the top of the table for the log and buttons
+const TOP = 62; // space kept free at the top of the table for the log and buttons
 const store = {
   get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
 };
 
-// ---------- dark / light theme ----------
-const THEMES = {
-  dark: { bg: '#1a1647', table: 0x0f8a6a, rim: 0xffb703, node: 0x17143a, nodeText: '#ffffff', turnText: '#ffd23f', arrow: 0x9ff5d6, icon: '🌙' },
-  light: { bg: '#e4e0ff', table: 0x3fb28f, rim: 0xff9f1c, node: 0xffffff, nodeText: '#17143a', turnText: '#d97700', arrow: 0xffffff, icon: '☀️' },
+// ---------- color themes (each one is a matching dark or light combo) ----------
+// bg/bgA/bgB = page, table/rim = the round table, node = player circles, accent = whose turn it is,
+// ink = text color on light themes, b1/b2 = button colors.
+const PALETTES = {
+  midnight: { n: 'Midnight Grape', dark: 1, bg: '#1a1647', bgA: '#35307a', bgB: '#12102e', table: 0x0f8a6a, rim: 0xffb703, node: 0x17143a, accent: 0xffd23f, b1: '#ffe066', b2: '#ffb703' },
+  cloud: { n: 'Cloud Candy', dark: 0, bg: '#e4e0ff', bgA: '#ffffff', bgB: '#d6d0ff', table: 0x3fb28f, rim: 0xff9f1c, node: 0xffffff, accent: 0xff7a00, ink: '#1b1740', b1: '#ffe066', b2: '#ffb703' },
+  bubblegum: { n: 'Bubblegum Pop', dark: 0, bg: '#ffd9e8', bgA: '#fff4f9', bgB: '#ffc2dc', table: 0xff8fb8, rim: 0xffffff, node: 0xffffff, accent: 0xd6246e, ink: '#4a1230', b1: '#ffb3d1', b2: '#ff7eb0' },
+  cocoa: { n: 'Cocoa Mint', dark: 1, bg: '#241915', bgA: '#4a342d', bgB: '#1c120f', table: 0x3f9c82, rim: 0xe8c39e, node: 0x3a2a26, accent: 0x7ef0cb, b1: '#bdf5e1', b2: '#6fd9b6' },
+  ocean: { n: 'Ocean Pearl', dark: 0, bg: '#d6eeff', bgA: '#f2faff', bgB: '#b9e0fb', table: 0x3b9ccf, rim: 0xffffff, node: 0xffffff, accent: 0xff5a45, ink: '#0b2a44', b1: '#9fe0ff', b2: '#53b8f2' },
+  berry: { n: 'Berry Night', dark: 1, bg: '#240a2f', bgA: '#4a1a63', bgB: '#190522', table: 0x8a35b0, rim: 0xff7ac8, node: 0x2e1040, accent: 0xffd166, b1: '#ffb3e1', b2: '#ff6fbd' },
+  peach: { n: 'Peach Sunset', dark: 0, bg: '#ffe6d1', bgA: '#fff6ec', bgB: '#ffd3b0', table: 0xe9805f, rim: 0xffe0a3, node: 0xffffff, accent: 0x7b2fe0, ink: '#4a2012', b1: '#ffd0a8', b2: '#ff9d6b' },
+  forest: { n: 'Forest Moss', dark: 1, bg: '#0f2a1e', bgA: '#1f5a3e', bgB: '#0a1c14', table: 0x2f7d4f, rim: 0xd9b44a, node: 0x12301f, accent: 0xffe066, b1: '#d4f5a8', b2: '#9ede54' },
+  lavender: { n: 'Lavender Milk', dark: 0, bg: '#efe7ff', bgA: '#ffffff', bgB: '#e1d4ff', table: 0x9b7fe0, rim: 0xffffff, node: 0xffffff, accent: 0xe0368a, ink: '#2b1a5a', b1: '#d9c8ff', b2: '#b496ff' },
+  cola: { n: 'Cherry Cola', dark: 1, bg: '#2b0a12', bgA: '#5a1424', bgB: '#1d060c', table: 0xa8283d, rim: 0xffd1a3, node: 0x3a0f19, accent: 0xffd23f, b1: '#ffc2a3', b2: '#ff8a5c' },
 };
-let themeName = store.get('theme', '') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-if (!THEMES[themeName]) { themeName = 'dark'; }
-const T = () => THEMES[themeName];
+const hex = n => '#' + n.toString(16).padStart(6, '0');
+let themeName = store.get('palette', '') || (matchMedia('(prefers-color-scheme: light)').matches ? 'cloud' : 'midnight');
+if (!PALETTES[themeName]) { themeName = 'midnight'; }
+const T = () => {
+  const p = PALETTES[themeName];
+  return { ...p, nodeText: p.dark ? '#ffffff' : p.ink, plate: p.dark ? 0x000000 : 0xffffff, accentText: hex(p.accent), arrow: p.dark ? 0x9ff5d6 : 0xffffff };
+};
 function applyTheme() {
-  document.documentElement.dataset.theme = themeName;
-  $('theme').textContent = T().icon;
+  const p = PALETTES[themeName], r = document.documentElement.style;
+  r.setProperty('--text', p.dark ? '#fff' : p.ink);
+  r.setProperty('--bg', `radial-gradient(circle at 50% 35%,${p.bgA},${p.bgB} 75%)`);
+  r.setProperty('--modal', p.bgB + 'ee');
+  r.setProperty('--btn1', p.b1);
+  r.setProperty('--btn2', p.b2);
+  r.setProperty('--accent', hex(p.accent));
   if (scene) {
-    scene.cameras.main.setBackgroundColor(T().bg);
+    scene.cameras.main.setBackgroundColor(p.bg);
   }
+}
+function buildThemePanel() {
+  const box = $('themepanel');
+  box.textContent = '';
+  add(box, 'h3', '🎨 Themes');
+  Object.entries(PALETTES).forEach(([key, p]) => {
+    const b = document.createElement('button');
+    b.className = 'pal' + (key === themeName ? ' sel' : '');
+    const dots = add(b, 'div', '', 'dots');
+    [p.bgA, hex(p.table), hex(p.accent)].forEach(c => { const i = document.createElement('i'); i.style.background = c; dots.append(i); });
+    add(b, 'span', p.n);
+    add(b, 'small', p.dark ? '🌙' : '☀️');
+    b.onclick = () => {
+      themeName = key;
+      store.set('palette', key);
+      applyTheme();
+      buildThemePanel();
+      previous = state;
+      draw();
+      if (state) { updateHud(state); }
+    };
+    box.append(b);
+  });
 }
 applyTheme();
 $('theme').onclick = () => {
-  themeName = themeName === 'dark' ? 'light' : 'dark';
-  store.set('theme', themeName);
-  applyTheme();
-  previous = state;
-  draw();
+  $('sndpanel').hidden = true;
+  buildThemePanel();
+  $('themepanel').hidden = !$('themepanel').hidden;
 };
 
 // ---------- sound effects (files in public/sfx) ----------
@@ -83,7 +123,7 @@ function syncSoundUi() {
   $('mute').textContent = Sound.muted ? 'Unmute' : 'Mute';
   $('snd').textContent = Sound.muted || !Sound.vol ? '🔇' : '🔊';
 }
-$('snd').onclick = () => $('sndpanel').hidden = !$('sndpanel').hidden;
+$('snd').onclick = () => { $('themepanel').hidden = true; $('sndpanel').hidden = !$('sndpanel').hidden; };
 $('vol').oninput = e => {
   Sound.setVol(Number(e.target.value));
   if (Sound.muted && Sound.vol) {
@@ -127,22 +167,28 @@ $('name').value = store.get('name', '');
 $('name').addEventListener('input', () => store.set('name', $('name').value));
 const me = () => ({ name: $('name').value, avatar: myAvatar });
 
-// ---------- draggable log (so it never hides player names) ----------
+// ---------- game log: one event per line, drag to move, tap to dismiss ----------
 (() => {
   const t = $('toast');
-  let start = null;
+  let start = null, moved = false;
   t.addEventListener('pointerdown', e => {
     const r = t.getBoundingClientRect();
-    start = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    start = { dx: e.clientX - r.left, dy: e.clientY - r.top, x: e.clientX, y: e.clientY };
+    moved = false;
     toastHeld = true;
     t.classList.add('drag');
     t.setPointerCapture(e.pointerId);
-    t.style.transform = 'none';
-    t.style.left = r.left + 'px';
-    t.style.top = r.top + 'px';
   });
   t.addEventListener('pointermove', e => {
     if (!start) { return; }
+    if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) { return; }
+    if (!moved) {
+      const r = t.getBoundingClientRect();
+      t.style.transform = 'none';
+      t.style.left = r.left + 'px';
+      t.style.top = r.top + 'px';
+    }
+    moved = true;
     const x = Math.min(innerWidth - t.offsetWidth, Math.max(0, e.clientX - start.dx));
     const y = Math.min(innerHeight - t.offsetHeight, Math.max(0, e.clientY - start.dy));
     t.style.left = x + 'px';
@@ -154,7 +200,11 @@ const me = () => ({ name: $('name').value, avatar: myAvatar });
     toastHeld = false;
     t.classList.remove('drag');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.textContent = '', 2500);
+    if (!moved) {
+      t.textContent = ''; // a tap closes it
+    } else {
+      toastTimer = setTimeout(() => t.textContent = '', 3500);
+    }
   };
   t.addEventListener('pointerup', end);
   t.addEventListener('pointercancel', end);
@@ -173,14 +223,24 @@ function show(id) {
   }
   $('modal').hidden = true;
 }
+const LOG_ICON = [[/played/, '🃏'], [/draws|drew|took/, '📥'], [/UNO|caught/, '🔔'], [/swapped|passed around/, '🔄'], [/out \(/, '❌'], [/skip|kept/, '⏭️']];
 function toast(text) {
-  $('toast').textContent = text;
+  const t = $('toast');
+  const lines = (Array.isArray(text) ? text : [text]).filter(Boolean);
+  t.textContent = '';
   clearTimeout(toastTimer);
+  if (!lines.length) { return; }
+  add(t, 'div', Array.isArray(text) ? '⠿ Game log' : '⠿ Notice', 'grip');
+  add(t.lastChild, 'span', 'drag · tap to close');
+  lines.forEach(l => {
+    const icon = (LOG_ICON.find(([re]) => re.test(l)) || [0, '•'])[1];
+    add(t, 'div', `${icon} ${l}`, 'ln');
+  });
   toastTimer = setTimeout(() => {
     if (!toastHeld) {
-      $('toast').textContent = '';
+      t.textContent = '';
     }
-  }, 4500);
+  }, 5500);
 }
 function ask(title, options) {
   const m = $('modal');
@@ -208,6 +268,13 @@ function toMenu() {
   show('menu');
 }
 
+$('botn').value = store.get('botn', '3');
+$('botlvl').value = store.get('botlvl', 'medium');
+$('solo').onclick = () => {
+  store.set('botn', $('botn').value);
+  store.set('botlvl', $('botlvl').value);
+  socket.emit('solo', { ...me(), bots: Number($('botn').value), level: $('botlvl').value });
+};
 for (const id of ['create', 'random']) {
   $(id).onclick = () => socket.emit(id, { ...me(), max: $('max').value });
 }
@@ -258,7 +325,7 @@ socket.on('lobby', l => {
     const p = l.players[i];
     let text = 'Empty seat';
     if (p) {
-      text = p.name + (p.id === l.you ? ' (you)' : '') + (p.id === l.host ? ' ★ host' : '') + (p.ready ? ' ✓' : '');
+      text = p.bot ? `🤖 ${p.name} (${p.bot})` : p.name + (p.id === l.you ? ' (you)' : '') + (p.id === l.host ? ' ★ host' : '') + (p.ready ? ' ✓' : '');
     }
     const row = add(sheet, 'div', '', p ? 'seat' : 'seat empty');
     if (p) {
@@ -267,7 +334,22 @@ socket.on('lobby', l => {
       img.alt = '';
       row.append(img);
     }
-    add(row, 'span', text);
+    add(row, 'span', text).style.flex = '1';
+    if (p && p.bot && l.you === l.host) {
+      button(row, '✕', () => socket.emit('removebot', { id: p.id })).className = 'mini';
+    }
+  }
+  if (l.you === l.host && l.players.length < l.max) {
+    const row = add(sheet, 'div', '', 'botrow');
+    const sel = add(row, 'select', '');
+    sel.setAttribute('aria-label', 'Bot difficulty');
+    [['easy', 'Easy bot'], ['medium', 'Medium bot'], ['hard', 'Hard bot']].forEach(([v, t]) => {
+      const o = add(sel, 'option', t);
+      o.value = v;
+    });
+    sel.value = store.get('botlvl', 'medium');
+    sel.onchange = () => store.set('botlvl', sel.value);
+    button(row, '🤖 Add bot', () => socket.emit('addbot', { level: sel.value }));
   }
   const link = `${location.origin}/?room=${l.room}`;
   const field = add(sheet, 'input', '');
@@ -305,7 +387,7 @@ socket.on('state', s => {
   updateHud(s);
   draw();
   if (s.log.length) {
-    toast(s.log.join(' | '));
+    toast(s.log.slice(-3));
   }
   if (s.winner) {
     const w = s.players.find(p => p.id === s.winner);
@@ -316,8 +398,9 @@ socket.on('state', s => {
       [voted ? 'Waiting for others (tap to cancel)' : 'Play again', () => socket.emit('rematch'), true],
       ['Leave room', leaveRoom],
     ]);
-    again.disabled = over.present.length < 2;
-    if (over.present.length < 2) {
+    const company = over.present.length + (over.others || 0);
+    again.disabled = company < 2;
+    if (company < 2) {
       again.textContent = 'No one left to play with';
     }
   } else if (s.roulette && s.turn === s.you) {
@@ -330,6 +413,7 @@ $('uno').onclick = () => socket.emit('uno');
 $('catch').onclick = () => socket.emit('catch');
 $('wins').onclick = () => $('winspanel').hidden = !$('winspanel').hidden;
 function hideHud() {
+  $('turnbar').hidden = true;
   $('unobar').hidden = true;
   $('wins').hidden = true;
   $('winspanel').hidden = true;
@@ -345,6 +429,19 @@ function updateHud(s) {
     $('catch').textContent = `Catch ${target.name.slice(0, 10)}!`;
   }
   $('unobar').hidden = $('uno').hidden && $('catch').hidden;
+  // big "whose turn" bar at the top
+  const tb = $('turnbar');
+  const cur = s.players.find(p => p.id === s.turn);
+  tb.hidden = !!s.winner || !cur;
+  if (cur && !s.winner) {
+    tb.textContent = '';
+    tb.className = cur.id === s.you ? 'mine' : '';
+    const img = document.createElement('img');
+    img.src = avatarSrc(cur.avatar);
+    img.alt = '';
+    tb.append(img);
+    add(tb, 'span', cur.id === s.you ? '👉 YOUR TURN!' : `${cur.bot ? '🤖 ' : ''}${cur.name}'s turn`);
+  }
   // wins by each player in this room
   $('wins').hidden = false;
   const box = $('winspanel');
@@ -410,7 +507,7 @@ function reactSounds(prev, s) {
   const topChanged = prev.top.id !== s.top.id;
   const t = s.top;
   if (topChanged) {
-    if (s.log.some(l => l.includes('swapped'))) {
+    if (s.log.slice(-3).some(l => l.includes('swapped'))) {
       Sound.play('swap');
     } else if (t.v === 'roul') {
       Sound.play('roulette');
@@ -640,9 +737,9 @@ function announcements(s, prev) {
       out.push(['DROP COLOR!', '#ffb703']);
     } else if (v === 'roul') {
       out.push(['ROULETTE!', '#c77dff']);
-    } else if (v === '7' && s.log.some(l => l.includes('swapped'))) {
+    } else if (v === '7' && s.log.slice(-3).some(l => l.includes('swapped'))) {
       out.push(['SWAP!', '#c77dff']);
-    } else if (v === '0' && s.log.some(l => l.includes('passed'))) {
+    } else if (v === '0' && s.log.slice(-3).some(l => l.includes('passed around'))) {
       out.push(['PASS!', '#9ff5d6']);
     }
   }
@@ -707,36 +804,60 @@ function draw() {
 
   const mine = s.players.findIndex(p => p.id === s.you);
   const spots = {};
+  const th = T();
+  const BASE = Math.max(28, Math.min(40, W / 13));
   s.players.forEach((_, i) => {
     const p = s.players[(mine + i) % s.players.length];
     const a = Math.PI / 2 + i * 2 * Math.PI / s.players.length;
     const x = cx + Math.cos(a) * rx;
     const y = cy + Math.sin(a) * ry;
     spots[p.id] = { x, y };
-    const turn = p.id === s.turn;
-    const R = 25;
-    scene.add.circle(x, y, R, turn ? 0xffd23f : T().node).setStrokeStyle(3, 0xffffff);
+    const turn = p.id === s.turn && !s.winner && !p.out;
+    const R = turn ? BASE * 1.22 : BASE;
+    if (turn) {
+      // pulsing halo + solid gold ring + bouncing arrow so the active player is impossible to miss
+      for (let k = 0; k < 2; k++) {
+        const halo = scene.add.circle(x, y, R + 6, th.accent, 0.45);
+        scene.tweens.add({ targets: halo, scale: 1.9, alpha: 0, duration: 1300, delay: k * 650, repeat: -1, ease: 'Sine.easeOut' });
+      }
+      scene.add.circle(x, y, R + 7, th.accent).setStrokeStyle(3, 0xffffff);
+      const ptr = scene.add.triangle(x, y - R - 20, -13, -11, 13, -11, 0, 11, th.accent).setStrokeStyle(3, 0xffffff);
+      scene.tweens.add({ targets: ptr, y: ptr.y - 8, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
+    scene.add.circle(x, y, R, th.node).setStrokeStyle(4, turn ? 0xffffff : th.rim);
     const key = 'av' + p.avatar;
     if (scene.textures.exists(key)) {
-      scene.add.image(x, y, key).setDisplaySize(R * 2 - 4, R * 2 - 4).setAlpha(p.out ? 0.35 : 1);
-    }
-    if (turn) {
-      const ring = scene.add.circle(x, y, R + 5).setStrokeStyle(4, 0xffd23f);
-      scene.tweens.add({ targets: ring, scale: 1.3, alpha: 0.2, duration: 700, repeat: -1 });
+      scene.add.image(x, y, key).setDisplaySize(R * 2 - 6, R * 2 - 6).setAlpha(p.out ? 0.35 : 1);
     }
     // card count badge on the corner of the icon
-    scene.add.circle(x + R * 0.75, y + R * 0.75, 11, p.out ? 0x555555 : T().node).setStrokeStyle(2, T().rim);
-    label(x + R * 0.75, y + R * 0.75, p.out ? '✕' : String(p.n), p.out ? '#fff' : turn ? T().turnText : T().nodeText).setFontSize(13).setStroke('#000', 0);
+    const bx = x + R * 0.78, by = y + R * 0.78, br = Math.max(12, R * 0.38);
+    scene.add.circle(bx, by, br, p.out ? 0x555555 : th.node).setStrokeStyle(3, turn ? th.accent : th.rim);
+    label(bx, by, p.out ? '✕' : String(p.n), p.out ? '#fff' : th.nodeText).setFontSize(Math.round(br * 1.25)).setStroke('#000', 0);
+    if (p.bot) {
+      label(x - R * 0.78, y + R * 0.78, '🤖').setFontSize(Math.round(br * 1.4)).setStroke('#000', 0);
+    }
     if (p.uno && !p.out) {
-      const tag = label(x - R * 0.8, y - R * 0.8, 'UNO!', '#ff5a5f').setFontSize(13).setAngle(-12);
+      const tag = label(x - R * 0.8, y - R * 0.8, 'UNO!', '#ff5a5f').setFontSize(14).setAngle(-12);
       scene.tweens.add({ targets: tag, scale: 1.2, duration: 450, yoyo: true, repeat: -1 });
     }
-    label(x, y + R + 14, i ? p.name.slice(0, 10) : 'You', turn ? '#ffd23f' : '#fff');
+    // name plate: gold for the active player
+    const name = turn && i === 0 ? 'YOUR TURN' : i ? p.name.slice(0, 10) : 'You';
+    const txt = scene.add.text(x, y + R + 18, name, {
+      fontFamily: 'system-ui, sans-serif', resolution: 2, fontSize: turn ? '16px' : '14px', fontStyle: 'bold',
+      color: turn ? '#1b1230' : th.nodeText,
+    }).setOrigin(0.5);
+    const pw = txt.width + 18, ph = txt.height + 6;
+    const plate = scene.add.graphics();
+    plate.fillStyle(turn ? th.accent : th.plate, turn ? 1 : th.dark ? 0.6 : 0.9).fillRoundedRect(x - pw / 2, y + R + 18 - ph / 2, pw, ph, ph / 2);
+    if (turn) { plate.lineStyle(2, 0xffffff).strokeRoundedRect(x - pw / 2, y + R + 18 - ph / 2, pw, ph, ph / 2); }
+    txt.setDepth(1);
+    plate.setDepth(0.5);
   });
 
   [3, 2, 1].forEach(k => card(cx - cw * 0.62 - k * 3, cy - k * 3, cw));
   const pile = card(cx - cw * 0.62, cy, cw);
   if (s.turn === s.you && !s.roulette && !s.mustPlay && (s.pending || !s.playable.length)) {
+    pile.addAt(glow(cw, T().accent), 0);
     pile.setInteractive({ useHandCursor: true }).on('pointerdown', pointer => mainButton(pointer) && sendAction('draw'));
   }
   const tx = cx + cw * 0.62;
@@ -778,12 +899,22 @@ function draw() {
   label(cx, cy - cw * 0.78 - 38, s.dir > 0 ? 'Clockwise ↻' : 'Counter-clockwise ↺', '#9ff5d6');
   let hint = '';
   if (s.turn === s.you) {
-    hint = s.mustPlay ? 'Play the card you drew' : s.playable.length ? 'Your turn: play a card' : 'Nothing to play: tap the deck to draw';
+    hint = s.mustPlay ? 'You can play the card you drew, or keep it and skip' : s.playable.length ? 'Your turn: play a card' : 'Nothing to play: tap the deck to draw one card';
   }
   if (s.pending) {
     hint = s.turn === s.you ? `Stack or take ${s.pending}` : `Stack: +${s.pending}`;
   }
   label(cx, cy + cw * 0.78 + 18, hint, '#ffd23f');
+  if (s.turn === s.you && s.mustPlay && !s.winner) {
+    // the drawn card is playable: play it, or keep it in the hand and end the turn
+    const bw = Math.min(220, W - 24), bh = 40, by = cy + cw * 0.78 + 58;
+    const g = scene.add.graphics();
+    g.fillStyle(0x000000, 0.35).fillRoundedRect(-bw / 2, -bh / 2 + 4, bw, bh, 12);
+    g.fillStyle(T().accent).fillRoundedRect(-bw / 2, -bh / 2, bw, bh, 12).lineStyle(3, 0xffffff).strokeRoundedRect(-bw / 2, -bh / 2, bw, bh, 12);
+    const txt = scene.add.text(0, 0, 'Keep card & skip turn', { fontFamily: 'system-ui, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#1b1230', resolution: 2 }).setOrigin(0.5);
+    scene.add.container(cx, by, [g, txt]).setSize(bw, bh).setDepth(10)
+      .setInteractive({ useHandCursor: true }).on('pointerdown', pointer => mainButton(pointer) && sendAction('pass'));
+  }
   if (s.pending) {
     const badge = label(tx + cw * 0.5, cy - cw * 0.7, `+${s.pending}`, '#ff5a5f').setFontSize(28);
     scene.tweens.add({ targets: badge, scale: 1.35, duration: 400, yoyo: true, repeat: -1 });
