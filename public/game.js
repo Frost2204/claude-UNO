@@ -149,20 +149,90 @@ function play(card) {
   }
 }
 
+// Card images live in public/CARDS. Each colored card has one source color, recolored for the other three.
+const HUE = { r: 0, y: 50, g: 115, b: 210 };
+const FILES = { 0: 'zero', 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven-swap', 8: 'eight', 9: 'nine',
+  skip: 'skip', all: 'skip-everyone', rev: 'reverse', '+2': 'two-draw', '+4': 'four-draw', disc: 'discard-all' };
+const SOURCE = { 7: 'yellow', skip: 'yellow', all: 'red', '+4': 'red', rev: 'blue' };
+const WILD = { w4r: 'wild-reverse-four-draw', w6: 'wild-draw-six', w10: 'wild-ten-draw', roul: 'wild-roulette' };
+
+function recolor(ctx, w, h, hue) {
+  const image = ctx.getImageData(0, 0, w, h);
+  const d = image.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const max = Math.max(d[i], d[i + 1], d[i + 2]);
+    const min = Math.min(d[i], d[i + 1], d[i + 2]);
+    if (max - min < max * 0.3) {
+      continue; // keep black, white and grey
+    }
+    let light = max;
+    if (hue === 50) {
+      light = Math.min(255, max * 1.6);
+    }
+    [0, 8, 4].forEach((n, j) => {
+      const k = (n + hue / 30) % 12;
+      d[i + j] = light - (light - min) * (Math.max(-1, Math.min(1, k - 3, 9 - k)) + 1) / 2;
+    });
+  }
+  ctx.putImageData(image, 0, 0);
+}
+function loadImage(src) {
+  return new Promise(done => {
+    const img = new Image();
+    img.onload = () => done(img);
+    img.onerror = () => done(null);
+    img.src = src;
+  });
+}
+function addTexture(key, img, hue) {
+  if (!img) {
+    return;
+  }
+  const t = scene.textures.createCanvas(key, 168, 260);
+  t.context.drawImage(img, 0, 0, 168, 260);
+  if (hue !== undefined) {
+    recolor(t.context, 168, 260, hue);
+  }
+  t.refresh();
+}
+async function loadCards() {
+  const colors = { r: 'red', y: 'yellow', g: 'green', b: 'blue' };
+  const jobs = Object.entries(FILES).map(async ([v, file]) => {
+    const source = SOURCE[v] || 'green';
+    const img = await loadImage(`/CARDS/${file}-${source}.svg`);
+    for (const [c, name] of Object.entries(colors)) {
+      addTexture(c + v, img, name === source ? undefined : HUE[c]);
+    }
+  });
+  for (const [v, file] of Object.entries(WILD)) {
+    jobs.push(loadImage(`/CARDS/${file}.svg`).then(img => addTexture('w' + v, img)));
+  }
+  await Promise.all(jobs);
+  previous = state;
+  draw();
+}
+
 function card(x, y, w, c) {
-  const h = w * 1.5;
-  const g = scene.add.graphics();
-  g.fillStyle(0xffffff).fillRoundedRect(-w / 2, -h / 2, w, h, w * 0.14);
-  g.fillStyle(c ? HEX[c.c] : 0x222222).fillRoundedRect(-w / 2 + 3, -h / 2 + 3, w - 6, h - 6, w * 0.11);
-  const text = c ? LABEL[c.v] || c.v : 'NO\nMERCY';
-  const t = scene.add.text(0, 0, text, {
-    fontFamily: 'Impact, sans-serif', align: 'center', color: '#fff', stroke: '#000', strokeThickness: 3,
-    fontSize: Math.round(w * (text.length < 3 ? 0.55 : 0.24)) + 'px',
-  }).setOrigin(0.5);
-  return scene.add.container(x, y, [g, t]).setSize(w, h);
+  const h = w * 1.55;
+  const key = c ? c.c + c.v : '';
+  let parts;
+  if (c && scene.textures.exists(key)) {
+    parts = [scene.add.image(0, 0, key).setDisplaySize(w, h)];
+  } else {
+    // drawn fallback: card back, or a card whose image is missing
+    const g = scene.add.graphics();
+    g.fillStyle(0xffffff).fillRoundedRect(-w / 2, -h / 2, w, h, w * 0.14);
+    g.fillStyle(c ? HEX[c.c] : 0x17070b).fillRoundedRect(-w / 2 + 3, -h / 2 + 3, w - 6, h - 6, w * 0.11);
+    const text = c ? LABEL[c.v] || c.v : 'NO\nMERCY';
+    parts = [g, scene.add.text(0, 0, text, {
+      fontFamily: 'Impact, sans-serif', align: 'center', color: '#fff', stroke: '#000', strokeThickness: 3,
+      fontSize: Math.round(w * (text.length < 3 ? 0.55 : 0.24)) + 'px',
+    }).setOrigin(0.5)];
+  }
+  return scene.add.container(x, y, parts).setSize(w, h);
 }
 function label(x, y, text, color = '#fff') {
-  return scene.add.text(x, y, text, { fontSize: '14px', color, align: 'center' }).setOrigin(0.5);
+  return scene.add.text(x, y, text, { fontSize: '14px', fontStyle: 'bold', color, align: 'center', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5);
 }
 
 function draw() {
@@ -176,47 +246,57 @@ function draw() {
     return;
   }
   const { width: W, height: H } = scene.scale;
-  const cw = Math.max(40, Math.min(84, W / 7, H / 8));
-  const cx = W / 2, cy = H * 0.45;
+  const cw = Math.max(36, Math.min(84, W / 6.5, H / 9));
+  const n = s.hand.length;
+  const perRow = Math.max(6, Math.min(14, Math.floor((W - 16) / (cw * 0.55))));
+  const rows = Math.max(1, Math.ceil(n / perRow));
+  const handTop = H - cw * 1.55 - (rows - 1) * cw * 0.6 - 30;
+
+  // round table: center of the free area above the hand
+  const cx = W / 2, cy = (48 + handTop) / 2;
+  const ry = Math.max(90, Math.min((handTop - 48) / 2 - 28, (W / 2 - 48) * 1.4));
+  const rx = Math.max(100, Math.min(W / 2 - 48, ry * 1.2));
+  scene.add.ellipse(cx, cy, rx * 2, ry * 2, 0x14603a).setStrokeStyle(10, 0x6b3a1e);
+
   const mine = s.players.findIndex(p => p.id === s.you);
-  const order = s.players.map((_, i) => s.players[(mine + i) % s.players.length]);
   const spots = {};
-  order.forEach((p, i) => {
-    const a = Math.PI / 2 + i * 2 * Math.PI / order.length;
-    const x = cx + Math.cos(a) * W * 0.38;
-    const y = i ? cy + Math.sin(a) * H * 0.3 : H - cw * 1.5 - 55;
+  s.players.forEach((_, i) => {
+    const p = s.players[(mine + i) % s.players.length];
+    const a = Math.PI / 2 + i * 2 * Math.PI / s.players.length;
+    const x = cx + Math.cos(a) * rx;
+    const y = cy + Math.sin(a) * ry;
     spots[p.id] = { x, y };
-    label(x, y, `${p.id === s.turn ? '▶ ' : ''}${p.name}\n${p.out ? 'OUT' : p.n + ' cards'}`, p.id === s.turn ? '#ffd23f' : '#fff');
+    const turn = p.id === s.turn;
+    scene.add.circle(x, y, 22, turn ? 0xffd23f : 0x2a0a12).setStrokeStyle(3, 0xffffff);
+    label(x, y, p.out ? '✕' : String(p.n));
+    label(x, y + 32, i ? p.name.slice(0, 10) : 'You', turn ? '#ffd23f' : '#fff');
   });
 
-  const pile = card(cx - cw * 0.7, cy, cw);
+  const pile = card(cx - cw * 0.62, cy, cw);
   if (s.turn === s.you && !s.roulette && !s.mustPlay) {
     pile.setInteractive({ useHandCursor: true }).on('pointerdown', () => socket.emit('draw'));
   }
-  const top = card(cx + cw * 0.7, cy, cw, s.top);
+  const tx = cx + cw * 0.62;
+  scene.add.rectangle(tx, cy, cw + 10, cw * 1.55 + 10, HEX[s.color]);
+  const top = card(tx, cy, cw, s.top);
   if (previous && previous.top.id !== s.top.id) {
     const from = spots[previous.turn];
     top.setPosition(from.x, from.y).setScale(0.5);
-    scene.tweens.add({ targets: top, x: cx + cw * 0.7, y: cy, scale: 1, angle: 360, duration: 350 });
+    scene.tweens.add({ targets: top, x: tx, y: cy, scale: 1, angle: 360, duration: 350 });
     if (s.top.c === 'w' || s.top.v.startsWith('+')) {
       scene.cameras.main.shake(200, 0.008);
     }
   }
-  scene.add.circle(cx, cy - cw - 12, 10, HEX[s.color]).setStrokeStyle(2, 0xffffff);
-  label(cx, cy - cw - 34, `${NAMES[s.color]} ${s.dir > 0 ? '↻' : '↺'}`);
+  label(cx, cy - cw * 0.78 - 18, `${NAMES[s.color]} ${s.dir > 0 ? '↻' : '↺'}`);
   let hint = '';
   if (s.turn === s.you) {
     hint = s.mustPlay ? 'Play the card you drew' : 'Your turn';
   }
   if (s.pending) {
-    hint = s.turn === s.you ? `Stack, or tap the pile to take ${s.pending}` : `Stack: +${s.pending}`;
+    hint = s.turn === s.you ? `Stack or take ${s.pending}` : `Stack: +${s.pending}`;
   }
-  label(cx, cy + cw + 12, hint, '#ffd23f');
+  label(cx, cy + cw * 0.78 + 18, hint, '#ffd23f');
 
-  // Large hands wrap into rows of 12 so every card stays tappable
-  const n = s.hand.length;
-  const perRow = 12;
-  const rows = Math.ceil(n / perRow);
   const old = new Set(previous ? previous.hand.map(c => c.id) : []);
   s.hand.forEach((c, i) => {
     const row = Math.floor(i / perRow);
@@ -224,10 +304,10 @@ function draw() {
     const gap = Math.min(cw + 6, (W - cw - 16) / Math.max(1, count - 1));
     const ok = s.playable.includes(c.id);
     const x = cx + (i % perRow - (count - 1) / 2) * gap;
-    const y = H - cw * 0.75 - (rows - 1 - row) * cw * 0.6 - (ok ? 18 : 6);
-    const view = card(x, y, cw, c).setAlpha(ok || s.turn !== s.you ? 1 : 0.55);
+    const y = H - cw * 0.8 - (rows - 1 - row) * cw * 0.6 - (ok ? 18 : 4);
+    const view = card(x, y, cw, c).setAlpha(ok || s.turn !== s.you ? 1 : 0.6);
     if (!old.has(c.id)) {
-      view.setPosition(cx - cw * 0.7, cy);
+      view.setPosition(cx - cw * 0.62, cy);
       scene.tweens.add({ targets: view, x, y, duration: 300, delay: Math.min(i * 30, 300) });
     }
     if (ok) {
@@ -246,5 +326,6 @@ new Phaser.Game({
       draw();
     });
     draw();
+    loadCards();
   } },
 });
