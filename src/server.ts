@@ -7,8 +7,9 @@ import { Game } from './engine';
 import { Level, LEVELS, chooseMove, thinkTime, catchTime, UNO_CHANCE, CATCH_CHANCE } from './bot';
 import { RULES } from './rules';
 
-type Seat = { id: string; token: string; name: string; avatar: number; wins: number; rematch: boolean; ready: boolean; sid: string | null; timer?: NodeJS.Timeout; bot?: Level };
-type Room = { id: string; max: number; seats: Seat[]; game?: Game; counted?: boolean; solo?: boolean; botTimer?: NodeJS.Timeout; catchKey?: string };
+type Seat = { id: string; token: string; name: string; avatar: number; wins: number; rematch: boolean; ready: boolean; sid: string | null; timer?: NodeJS.Timeout; bot?: Level; sub?: Level };
+type Watcher = { id: string; token: string; name: string; sid: string | null; timer?: NodeJS.Timeout };
+type Room = { id: string; max: number; seats: Seat[]; game?: Game; counted?: boolean; solo?: boolean; takeover: boolean; watchers: Watcher[]; botTimer?: NodeJS.Timeout; catchKey?: string };
 
 const PORT = Number(process.env.PORT || 3000);
 const GRACE = Number(process.env.RECONNECT_SECONDS || 60) * 1000;
@@ -22,7 +23,7 @@ const rooms = new Map<string, Room>();
 
 const humanHost = (r: Room) => r.seats.find(s => !s.bot);
 const list = () => [...rooms.values()].filter(r => !r.game?.winner && !r.solo).map(r => ({
-  id: r.id, host: humanHost(r)?.name, n: r.seats.length, max: r.max, started: !!r.game,
+  id: r.id, host: humanHost(r)?.name, watching: r.watchers.length, n: r.seats.length, max: r.max, started: !!r.game,
 }));
 const AVATARS = 10;
 const cleanAvatar = (v: unknown) => {
@@ -30,6 +31,7 @@ const cleanAvatar = (v: unknown) => {
   return n >= 0 && n < AVATARS ? n : 0;
 };
 const lobbyUpdate = () => io.emit('rooms', list());
+const lvl = (s: Seat): Level | undefined => s.bot ?? s.sub; // a bot seat, or a human seat a bot is covering
 const cleanLevel = (v: unknown): Level => (LEVELS.includes(v as Level) ? (v as Level) : 'medium');
 const BOT_NAMES = ['Pixel', 'Turbo', 'Nova', 'Bolt', 'Echo', 'Mochi', 'Zippy', 'Blip', 'Juno', 'Rex', 'Pip', 'Waffles'];
 
@@ -51,7 +53,10 @@ function botAct(room: Room, seat: Seat, game: Game) {
   if (room.game !== game || game.winner || game.current.id !== seat.id) {
     return;
   }
-  const level = seat.bot!;
+  const level = lvl(seat);
+  if (!level) {
+    return; // the player came back
+  }
   const move = chooseMove(game, seat.id, level);
   const me = game.current;
   if (move.t === 'play' && me.hand.length === 2 && !me.uno && Math.random() < UNO_CHANCE[level]) {
@@ -95,9 +100,9 @@ function botTick(room: Room) {
     if (room.catchKey !== key) {
       room.catchKey = key;
       const target = g.vulnerable;
-      for (const b of room.seats.filter(s => s.bot && s.id !== target)) {
+      for (const b of room.seats.filter(s => lvl(s) && s.id !== target)) {
         const alive = g.players.find(p => p.id === b.id && !p.out);
-        if (alive && Math.random() < CATCH_CHANCE[b.bot!]) {
+        if (alive && Math.random() < CATCH_CHANCE[lvl(b)!]) {
           setTimeout(() => {
             if (rooms.get(room.id) !== room || room.game !== g || g.winner || g.vulnerable !== target) {
               return;
@@ -106,14 +111,15 @@ function botTick(room: Room) {
               g.catchUno(b.id);
               sync(room);
             } catch {}
-          }, catchTime(b.bot!));
+          }, catchTime(lvl(b)!));
           break;
         }
       }
     }
   }
   const seat = room.seats.find(s => s.id === g.current.id);
-  if (!seat?.bot || room.botTimer) {
+  const level = seat && lvl(seat);
+  if (!seat || !level || room.botTimer) {
     return;
   }
   room.botTimer = setTimeout(() => {
@@ -121,7 +127,35 @@ function botTick(room: Room) {
     if (rooms.get(room.id) === room) {
       botAct(room, seat, g);
     }
-  }, thinkTime(seat.bot));
+  }, thinkTime(level));
+}
+
+// A player disconnected and the host had "bot takes over" on: a bot plays their seat until they return.
+function takeOver(room: Room, seat: Seat) {
+  const g = room.game;
+  if (!g || g.winner || seat.sid || seat.bot || !seat.token || rooms.get(room.id) !== room) {
+    return;
+  }
+  const p = g.players.find(x => x.id === seat.id);
+  if (!p || p.out) {
+    return;
+  }
+  seat.sub = 'medium';
+  p.bot = 'medium';
+  g.log.push(`${seat.name} disconnected, a bot is playing for them`);
+  sync(room);
+}
+
+function gameView(room: Room, g: Game, id: string) {
+  const view: any = g.view(id);
+  if (g.winner) {
+    view.over = {
+      present: room.seats.filter(x => x.sid).map(x => x.id),
+      votes: room.seats.filter(x => x.sid && x.rematch).map(x => x.id),
+      others: room.seats.filter(x => x.bot).length,
+    };
+  }
+  return view;
 }
 
 function sync(room: Room) {
@@ -146,20 +180,19 @@ function sync(room: Room) {
       continue;
     }
     if (g) {
-      const view: any = g.view(s.id);
-      if (g.winner) {
-        view.over = {
-          present: room.seats.filter(x => x.sid).map(x => x.id),
-          votes: room.seats.filter(x => x.sid && x.rematch).map(x => x.id),
-          others: room.seats.filter(x => x.bot).length,
-        };
-      }
-      io.to(s.sid).emit('state', view);
+      io.to(s.sid).emit('state', gameView(room, g, s.id));
     } else {
       io.to(s.sid).emit('lobby', {
         you: s.id, max: room.max, room: room.id, host: humanHost(room)?.id,
-        players: room.seats.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, ready: p.ready, bot: p.bot ?? null })),
+        players: room.seats.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, ready: p.ready, bot: p.bot ?? null })), takeover: room.takeover,
       });
+    }
+  }
+  if (g) {
+    for (const w of room.watchers) {
+      if (w.sid) {
+        io.to(w.sid).emit('state', gameView(room, g, w.id));
+      }
     }
   }
   botTick(room);
@@ -178,6 +211,7 @@ function maybeRematch(room: Room) {
   room.seats.forEach(s => {
     s.rematch = !!s.bot;
     s.ready = !!s.bot;
+    s.sub = undefined;
   });
   room.catchKey = undefined;
   room.game = new Game(room.seats);
@@ -211,6 +245,12 @@ function leave(room: Room, seat: Seat) {
   if (!occupied) {
     room.seats.forEach(s => clearTimeout(s.timer));
     clearTimeout(room.botTimer);
+    room.watchers.forEach(w => {
+      clearTimeout(w.timer);
+      if (w.sid) {
+        io.to(w.sid).emit('gone');
+      }
+    });
     rooms.delete(room.id);
   } else {
     sync(room);
@@ -221,6 +261,8 @@ function leave(room: Room, seat: Seat) {
 io.on('connection', (socket: Socket) => {
   let room: Room | undefined;
   let seat: Seat | undefined;
+  let watchRoom: Room | undefined;
+  let watcher: Watcher | undefined;
   socket.emit('rooms', list());
 
   const on = (event: string, fn: (d: any) => void) => socket.on(event, (d: any) => {
@@ -239,9 +281,34 @@ io.on('connection', (socket: Socket) => {
     return room;
   };
 
+  const watching = () => {
+    if (!watchRoom || !watcher || rooms.get(watchRoom.id) !== watchRoom || watcher.sid !== socket.id) {
+      watchRoom = undefined;
+      watcher = undefined;
+    }
+    return watchRoom;
+  };
+  const watch = (r: Room | undefined, raw: unknown) => {
+    if (active() || watching()) {
+      throw new Error('You are already in a room');
+    }
+    if (!r || !r.game) {
+      throw new Error('That room is not available');
+    }
+    if (r.watchers.length >= 20) {
+      throw new Error('Too many people are watching this room');
+    }
+    const name = String(raw ?? '').trim().slice(0, 16) || 'Guest';
+    watchRoom = r;
+    watcher = { id: randomUUID().slice(0, 8), token: randomUUID(), name, sid: socket.id };
+    r.watchers.push(watcher);
+    socket.emit('joined', watcher.token);
+    sync(r);
+    lobbyUpdate();
+  };
   const join = (r: Room | undefined, raw: unknown, avatar?: unknown) => {
     const name = String(raw ?? '').trim().slice(0, 16);
-    if (active()) {
+    if (active() || watching()) {
       throw new Error('You are already in a room');
     }
     if (!name) {
@@ -264,11 +331,29 @@ io.on('connection', (socket: Socket) => {
       throw new Error('Server is full');
     }
     const n = Math.min(RULES.maxPlayers, Math.max(RULES.minPlayers, Math.floor(Number(max)) || 4));
-    return { id: randomUUID().slice(0, 8), max: n, seats: [] };
+    return { id: randomUUID().slice(0, 8), max: n, seats: [], watchers: [], takeover: true };
   };
 
   on('create', d => join(fresh(d.max), d.name, d.avatar));
-  on('join', d => join(rooms.get(String(d.room)), d.name, d.avatar));
+  on('join', d => {
+    const r = rooms.get(String(d.room));
+    if (r?.game) {
+      watch(r, d.name); // the match already started: join as a spectator
+    } else {
+      join(r, d.name, d.avatar);
+    }
+  });
+  on('watch', d => watch(rooms.get(String(d.room)), d.name));
+  on('takeover', d => {
+    if (!active() || room!.game) {
+      return;
+    }
+    if (humanHost(room!) !== seat) {
+      throw new Error('Only the host can change this');
+    }
+    room!.takeover = !!d.on;
+    sync(room!);
+  });
   on('random', d => {
     const open = [...rooms.values()].filter(r => !r.game && r.seats.length < r.max);
     join(open[Math.floor(Math.random() * open.length)] ?? fresh(4), d.name, d.avatar);
@@ -278,6 +363,7 @@ io.on('connection', (socket: Socket) => {
     const level = cleanLevel(d.level);
     const r = fresh(bots + 1);
     r.solo = true;
+    r.takeover = false;
     join(r, d.name, d.avatar);
     for (let i = 0; i < bots; i++) {
       addBot(r, level);
@@ -315,6 +401,24 @@ io.on('connection', (socket: Socket) => {
         room = r;
         seat = s;
         s.sid = socket.id;
+        if (s.sub) {
+          // the player is back: they take their seat from the bot
+          s.sub = undefined;
+          const p = r.game?.players.find(x => x.id === s.id);
+          if (p) {
+            p.bot = undefined;
+            r.game!.log.push(`${s.name} is back and took the seat`);
+          }
+        }
+        sync(r);
+        return;
+      }
+      const w = r.watchers.find(x => x.token === d.token);
+      if (w) {
+        clearTimeout(w.timer);
+        watchRoom = r;
+        watcher = w;
+        w.sid = socket.id;
         sync(r);
         return;
       }
@@ -390,6 +494,14 @@ io.on('connection', (socket: Socket) => {
     lobbyUpdate();
   });
   on('leave', () => {
+    if (watching()) {
+      clearTimeout(watcher!.timer);
+      watchRoom!.watchers = watchRoom!.watchers.filter(w => w !== watcher);
+      watchRoom = undefined;
+      watcher = undefined;
+      lobbyUpdate();
+      return;
+    }
     if (active()) {
       leave(room!, seat!);
       room = undefined;
@@ -397,6 +509,16 @@ io.on('connection', (socket: Socket) => {
     }
   });
   socket.on('disconnect', () => {
+    if (watching()) {
+      const r = watchRoom!;
+      const w = watcher!;
+      w.sid = null;
+      w.timer = setTimeout(() => {
+        r.watchers = r.watchers.filter(x => x !== w);
+        lobbyUpdate();
+      }, GRACE);
+      return;
+    }
     if (!active()) {
       return;
     }
@@ -407,7 +529,11 @@ io.on('connection', (socket: Socket) => {
       return;
     }
     s.sid = null;
-    s.timer = setTimeout(() => leave(r, s), GRACE);
+    if (r.takeover) {
+      s.timer = setTimeout(() => takeOver(r, s), 6000); // short wait so a page refresh does not trigger it
+    } else {
+      s.timer = setTimeout(() => leave(r, s), GRACE);
+    }
   });
 });
 

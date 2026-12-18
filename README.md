@@ -44,3 +44,13 @@ Keep PORT=3000 when using Compose. Logs: `docker compose logs -f`. Rooms are in 
 - Tests: `npm run test:rules` (draw rules), `npm run test:solo` (a full match against bots, needs the server running).
 
 A disconnected player has 60 seconds to return (refresh in the same tab). A connected player who never moves will stall the match.
+
+## Bot takeover, spectators and animations
+- **Bot takeover:** in the waiting room the host can switch "Bot covers a player who disconnects" ON or OFF. It is locked once the match starts. When ON, a Medium bot plays a disconnected player's seat after 6 seconds (so a page refresh does not trigger it). If that player reconnects, they take the seat back. Pressing Leave still means leaving the match.
+- **Spectators:** a started match shows a "👀 Watch" button in the room list, and an invite link to a started match opens it as a spectator. Spectators see the whole table (hand sizes only), cannot play, and automatically keep watching rematches.
+- **Animations:** opening deal, played cards fly in an arc and land with a ripple and sparks, card counts pop when they change, and a bigger win celebration (confetti waves, rings around the winner).
+- Test: `node test/takeover.mjs` (server running).
+
+## Up to 10 players, roulette picker
+- Rooms hold 2-10 players (`maxPlayers` in `src/rules.ts`). Solo mode allows up to 9 bots. With many players the circles shrink to fit the table, names are shortened, and on very small screens only a short name is shown inside the circle.
+- The Color Roulette picker stays on screen until the server answers, is not rebuilt by background updates, comes back after an error, and the deck can be tapped to reopen it. A drawing error can no longer hide it.

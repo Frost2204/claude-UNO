@@ -1,5 +1,5 @@
 export const RULES = {
-  handSize: 7, mercyLimit: 25, minPlayers: 2, maxPlayers: 6,
+  handSize: 7, mercyLimit: 25, minPlayers: 2, maxPlayers: 10,
   stacking: true, sevenSwaps: true, zeroPasses: true,
   drawValue: { '+2': 2, '+4': 4, w4r: 4, w6: 6, w10: 10 } as Record<string, number>,
   perColor: { '0': 2, '1': 2, '2': 2, '3': 2, '4': 2, '5': 2, '6': 2, '7': 2, '8': 2, '9': 2,

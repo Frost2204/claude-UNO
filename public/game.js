@@ -198,7 +198,8 @@ function renderLog(s) {
   lb.classList.toggle('off', !logOn);
   lb.textContent = logOn ? '📜 Log: on' : '📜 Log: off';
   $('histbtn').hidden = !s;
-  $('leavebtn').hidden = !s || !!s.winner;
+  $('leavebtn').hidden = !s || (!!s.winner && !s.spectator);
+  $('leavebtn').textContent = s && s.spectator ? '🚪 Stop watching' : '🚪 Leave';
   const p = $('logpanel');
   p.hidden = !s || !logOn || !s.log.length;
   if (!p.hidden) {
@@ -230,7 +231,7 @@ $('logbtn').onclick = () => {
   store.set('log', logOn ? '1' : '0');
   renderLog(state);
 };
-$('leavebtn').onclick = () => ask('Leave this game?\nYou will be out of the match.', [['Leave game', leaveRoom], ['Stay', () => {}]]);
+$('leavebtn').onclick = () => state && state.spectator ? leaveRoom() : ask('Leave this game?\nYou will be out of the match.', [['Leave game', leaveRoom], ['Stay', () => {}]]);
 $('histbtn').onclick = () => {
   const open = $('histpanel').hidden;
   $('sndpanel').hidden = true;
@@ -240,6 +241,7 @@ $('histbtn').onclick = () => {
 };
 function ask(title, options) {
   const m = $('modal');
+  m.dataset.kind = '';
   m.textContent = title;
   m.hidden = false;
   return options.map(([text, fn, keep]) => button(m, text, () => {
@@ -290,9 +292,13 @@ socket.on('rooms', rooms => {
   for (const r of rooms) {
     const row = document.createElement('div');
     box.append(row);
-    const b = button(row, `${r.host}'s room, ${r.n}/${r.max}${r.started ? ' (playing)' : ''}`,
-      () => socket.emit('join', { room: r.id, ...me() }));
-    b.disabled = r.started || r.n >= r.max;
+    if (r.started) {
+      // the match already began: anyone can watch it
+      button(row, `👀 Watch ${r.host}'s game (${r.n} playing${r.watching ? `, ${r.watching} watching` : ''})`,
+        () => socket.emit('watch', { room: r.id, name: me().name })).className = 'quiet';
+    } else {
+      button(row, `${r.host}'s room, ${r.n}/${r.max}`, () => socket.emit('join', { room: r.id, ...me() })).disabled = r.n >= r.max;
+    }
   }
 });
 const invited = new URLSearchParams(location.search).get('room');
@@ -335,6 +341,14 @@ socket.on('lobby', l => {
       button(row, '✕', () => socket.emit('removebot', { id: p.id })).className = 'mini';
     }
   }
+  if (l.you === l.host) {
+    // chosen before the match starts, locked once it begins
+    const t = button(sheet, `🤖 Bot covers a player who disconnects: ${l.takeover ? 'ON' : 'OFF'}`, () => socket.emit('takeover', { on: !l.takeover }));
+    t.className = 'quiet';
+    t.style.marginBottom = '6px';
+  } else {
+    add(sheet, 'p', `Bot covers a player who disconnects: ${l.takeover ? 'ON' : 'OFF'} (host decides)`).style.fontSize = '13px';
+  }
   if (l.you === l.host && l.players.length < l.max) {
     const row = add(sheet, 'div', '', 'botrow');
     const sel = add(row, 'select', '');
@@ -373,16 +387,33 @@ socket.on('lobby', l => {
 });
 socket.on('state', s => {
   release();
+  const rouletteShown = !$('modal').hidden && $('modal').dataset.kind === 'roulette'; // picker already on screen
   show(null);
-  $('edit').hidden = false;
-  setMe(s.players.find(p => p.id === s.you));
+  $('edit').hidden = !!s.spectator;
+  if (!s.spectator) {
+    setMe(s.players.find(p => p.id === s.you));
+  }
   const old = state;
   state = s;
-  reactSounds(old, s);
-  previous = old && old.winner && !s.winner ? null : old; // a rematch starts with a clean table
-  updateHud(s);
-  draw();
-  if (s.winner) {
+  const m = $('modal');
+  const needRoulette = !s.winner && !s.spectator && s.roulette && s.turn === s.you;
+  m.hidden = true;
+  try {
+    reactSounds(old, s);
+    previous = old && old.winner && !s.winner ? null : old; // a rematch starts with a clean table
+    updateHud(s);
+    draw();
+  } catch (e) {
+    console.error(e); // a drawing problem must never hide the color picker
+  }
+  if (needRoulette) {
+    openRoulette(rouletteShown);
+    return;
+  }
+  if (s.winner && s.spectator) {
+    const w = s.players.find(p => p.id === s.winner);
+    ask(`${w.name} wins!\n\nWaiting for the next match...`, [['Stop watching', leaveRoom]]);
+  } else if (s.winner) {
     const w = s.players.find(p => p.id === s.winner);
     const over = s.over || { present: [], votes: [] };
     const voted = over.votes.includes(s.you);
@@ -396,8 +427,6 @@ socket.on('state', s => {
     if (company < 2) {
       again.textContent = 'No one left to play with';
     }
-  } else if (s.roulette && s.turn === s.you) {
-    pickColor('Color roulette!\nThe card before you made you pick a color.\nYou draw until that color shows up.', color => sendAction('roulette', { color }), true);
   }
 });
 
@@ -439,7 +468,7 @@ function updateHud(s) {
     img.src = avatarSrc(cur.avatar);
     img.alt = '';
     tb.append(img);
-    add(tb, 'span', cur.id === s.you ? '👉 YOUR TURN!' : `${cur.bot ? '🤖 ' : ''}${cur.name}'s turn`);
+    add(tb, 'span', cur.id === s.you ? '👉 YOUR TURN!' : `${s.spectator ? '👀 ' : ''}${cur.bot ? '🤖 ' : ''}${cur.name}'s turn`);
   }
   // wins by each player in this room
   $('wins').hidden = false;
@@ -564,18 +593,35 @@ const myTurn = () => !!state && !state.winner && state.turn === state.you;
 const mainButton = pointer => !(pointer && pointer.event && pointer.event.button > 0);
 
 function pickColor(title, fn, mandatory = false) {
+  // a mandatory picker (roulette) stays on screen until the server's next state replaces it,
+  // so a dropped click can never leave the player stuck without a way to choose
   const options = Object.entries(NAMES).map(([c, n]) => [n, () => {
     if (!myTurn()) {
       toast('It is not your turn');
       return;
     }
     fn(c);
-  }]);
+  }, mandatory]);
   if (!mandatory) {
     options.push(['Cancel', () => {}]);
   }
   ask(title, options);
 }
+function openRoulette(alreadyShown) {
+  const m = $('modal');
+  if (alreadyShown && m.children.length) {
+    m.hidden = false; // same picker, no rebuild or flicker
+    return;
+  }
+  pickColor('Color roulette!\nThe card before you made you pick a color.\nYou draw until that color shows up.', color => sendAction('roulette', { color }), true);
+  m.dataset.kind = 'roulette';
+}
+// if an error comes back while the picker is needed, bring it back
+socket.on('err', () => {
+  if (state && !state.winner && !state.spectator && state.roulette && state.turn === state.you) {
+    setTimeout(() => openRoulette(false), 50);
+  }
+});
 function play(card) {
   if (!myTurn() || !state.playable.includes(card.id)) {
     return;
@@ -791,19 +837,25 @@ function draw() {
   const n = s.hand.length;
   const perRow = Math.max(6, Math.min(14, Math.floor((W - 16) / (cw * 0.55))));
   const rows = Math.max(1, Math.ceil(n / perRow));
-  const handTop = H - cw * 1.55 - (rows - 1) * cw * 0.6 - 30;
+  const handTop = s.spectator ? H - 26 : H - cw * 1.55 - (rows - 1) * cw * 0.6 - 30;
 
   // round table: center of the free area above the hand
   const cx = W / 2, cy = (TOP + handTop) / 2;
-  const BASE = Math.max(28, Math.min(40, W / 13));
+  const BASE0 = Math.max(28, Math.min(40, W / 13));
   // leave room for the player circle + name plate at the bottom (above the hand) and the arrow at the top
-  const ry = Math.max(80, Math.min((handTop - TOP) / 2 - BASE - 46, (W / 2 - 48) * 1.4));
+  const ry = Math.max(80, Math.min((handTop - TOP) / 2 - BASE0 - 46, (W / 2 - 48) * 1.4));
   const rx = Math.max(100, Math.min(W / 2 - 48, ry * 1.2));
   scene.add.ellipse(cx, cy, rx * 2, ry * 2, T().table).setStrokeStyle(10, T().rim);
+  // many players: shrink the circles to fit around the table, and below ~24px show only names
+  const NP = s.players.length;
+  const BASE = Math.max(15, Math.min(BASE0, Math.min(rx, ry) * 2 * Math.PI / NP * 0.36));
+  const crowded = NP > 6;
+  const nameOnly = BASE < 24;
   directionRing(cx, cy, rx * 0.74, ry * 0.74, s.dir);
+  $('unobar').hidden = $('unobar').hidden || !!s.spectator;
   $('unobar').style.bottom = Math.max(8, H - handTop + 8) + 'px';
 
-  const mine = s.players.findIndex(p => p.id === s.you);
+  const mine = Math.max(0, s.players.findIndex(p => p.id === s.you)); // a spectator sees the table from seat 1
   const spots = {};
   const th = T();
   s.players.forEach((_, i) => {
@@ -819,7 +871,7 @@ function draw() {
       const glowRing = scene.add.circle(x, y, R + 9, th.accent, 0.5);
       scene.tweens.add({ targets: glowRing, alpha: 0.12, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
       scene.add.circle(x, y, R + 4).setStrokeStyle(4, th.accent);
-      const dots = [0, 1, 2].map(() => scene.add.circle(x, y, 4.5, 0xffffff).setStrokeStyle(2, th.accent));
+      const dots = [0, 1, 2].map(() => scene.add.circle(x, y, Math.max(3, R * 0.12), 0xffffff).setStrokeStyle(2, th.accent));
       const spin = { v: 0 };
       const orbit = () => dots.forEach((d, k) => {
         const ang = spin.v + k * (Math.PI * 2 / 3);
@@ -827,41 +879,58 @@ function draw() {
       });
       orbit();
       scene.tweens.add({ targets: spin, v: Math.PI * 2, duration: 1800, repeat: -1, onUpdate: orbit });
-      const ptr = scene.add.triangle(x, y - R - 22, -12, -10, 12, -10, 0, 10, th.accent).setStrokeStyle(3, 0xffffff);
+      const pk = Math.max(0.6, R / 40);
+      const ptr = scene.add.triangle(x, y - R - 22 * pk, -12 * pk, -10 * pk, 12 * pk, -10 * pk, 0, 10 * pk, th.accent).setStrokeStyle(3, 0xffffff);
       scene.tweens.add({ targets: ptr, y: ptr.y - 7, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
     scene.add.circle(x, y, R, th.node).setStrokeStyle(4, turn ? 0xffffff : th.rim);
     const key = 'av' + p.avatar;
-    if (scene.textures.exists(key)) {
+    if (nameOnly) {
+      label(x, y, p.name.slice(0, 3).toUpperCase(), th.nodeText).setFontSize(Math.round(R * 0.8)).setStroke('#000', 0).setAlpha(p.out ? 0.4 : 1);
+    } else if (scene.textures.exists(key)) {
       scene.add.image(x, y, key).setDisplaySize(R * 2 - 6, R * 2 - 6).setAlpha(p.out ? 0.35 : 1);
     }
     // card count badge on the corner of the icon
-    const bx = x + R * 0.78, by = y + R * 0.78, br = Math.max(12, R * 0.38);
-    scene.add.circle(bx, by, br, p.out ? 0x555555 : th.node).setStrokeStyle(3, turn ? th.accent : th.rim);
-    label(bx, by, p.out ? '✕' : String(p.n), p.out ? '#fff' : th.nodeText).setFontSize(Math.round(br * 1.25)).setStroke('#000', 0);
+    const bx = x + R * 0.78, by = y + R * 0.78, br = Math.max(9, R * 0.38);
+    const badge = scene.add.circle(bx, by, br, p.out ? 0x555555 : th.node).setStrokeStyle(3, turn ? th.accent : th.rim);
+    const num = label(bx, by, p.out ? '✕' : String(p.n), p.out ? '#fff' : th.nodeText).setFontSize(Math.round(br * 1.25)).setStroke('#000', 0);
+    const before = previous && previous.players.find(q => q.id === p.id);
+    if (before && before.n !== p.n) {
+      // the card count pops when it changes
+      [badge, num].forEach(o => scene.tweens.add({ targets: o, scale: { from: 1.7, to: 1 }, duration: 420, ease: 'Back.Out' }));
+    }
     if (p.bot) {
       label(x - R * 0.78, y + R * 0.78, '🤖').setFontSize(Math.round(br * 1.4)).setStroke('#000', 0);
     }
     if (p.uno && !p.out) {
-      const tag = label(x - R * 0.8, y - R * 0.8, 'UNO!', '#ff5a5f').setFontSize(14).setAngle(-12);
+      const tag = label(x - R * 0.8, y - R * 0.8, 'UNO!', '#ff5a5f').setFontSize(Math.max(10, Math.round(R * 0.36))).setAngle(-12);
       scene.tweens.add({ targets: tag, scale: 1.2, duration: 450, yoyo: true, repeat: -1 });
     }
     // name plate: gold for the active player
-    const name = turn && i === 0 ? 'YOUR TURN' : i ? p.name.slice(0, 10) : 'You';
-    const txt = scene.add.text(x, y + R + 18, name, {
-      fontFamily: 'system-ui, sans-serif', resolution: 2, fontSize: turn ? '16px' : '14px', fontStyle: 'bold',
+    const cut = crowded ? 7 : 10;
+    const name = s.spectator ? p.name.slice(0, cut) : turn && i === 0 ? 'YOUR TURN' : i ? p.name.slice(0, cut) : 'You';
+    const py = y + R + (crowded ? 13 : 18);
+    if (nameOnly && !turn) {
+      return; // too crowded for name plates: the circle already shows the name
+    }
+    const txt = scene.add.text(x, py, name, {
+      fontFamily: 'system-ui, sans-serif', resolution: 2, fontSize: (crowded ? (turn ? 13 : 11) : (turn ? 16 : 14)) + 'px', fontStyle: 'bold',
       color: turn ? '#1b1230' : th.nodeText,
     }).setOrigin(0.5);
-    const pw = txt.width + 18, ph = txt.height + 6;
+    const pw = txt.width + (crowded ? 10 : 18), ph = txt.height + (crowded ? 3 : 6);
     const plate = scene.add.graphics();
-    plate.fillStyle(turn ? th.accent : th.plate, turn ? 1 : th.dark ? 0.6 : 0.9).fillRoundedRect(x - pw / 2, y + R + 18 - ph / 2, pw, ph, ph / 2);
-    if (turn) { plate.lineStyle(2, 0xffffff).strokeRoundedRect(x - pw / 2, y + R + 18 - ph / 2, pw, ph, ph / 2); }
+    plate.fillStyle(turn ? th.accent : th.plate, turn ? 1 : th.dark ? 0.6 : 0.9).fillRoundedRect(x - pw / 2, py - ph / 2, pw, ph, ph / 2);
+    if (turn) { plate.lineStyle(2, 0xffffff).strokeRoundedRect(x - pw / 2, py - ph / 2, pw, ph, ph / 2); }
     txt.setDepth(1);
     plate.setDepth(0.5);
   });
 
   [3, 2, 1].forEach(k => card(cx - cw * 0.62 - k * 3, cy - k * 3, cw));
   const pile = card(cx - cw * 0.62, cy, cw);
+  if (s.turn === s.you && s.roulette && !s.winner) {
+    pile.addAt(glow(cw, T().accent), 0);
+    pile.setInteractive({ useHandCursor: true }).on('pointerdown', pointer => mainButton(pointer) && openRoulette(false));
+  }
   if (s.turn === s.you && !s.roulette && !s.mustPlay) {
     if (s.pending || !s.playable.length) {
       pile.addAt(glow(cw, T().accent), 0); // glows when drawing is your only move
@@ -876,8 +945,22 @@ function draw() {
   const top = card(tx, cy, cw, s.top);
   if (previous && previous.top.id !== s.top.id) {
     const from = spots[previous.turn] || { x: cx, y: cy };
-    top.setPosition(from.x, from.y).setScale(0.5);
-    scene.tweens.add({ targets: top, x: tx, y: cy, scale: 1, angle: 360, duration: 450, ease: 'Cubic.easeOut' });
+    top.setPosition(from.x, from.y).setScale(0.45).setDepth(25);
+    // the card flies in an arc, grows past full size, then settles with a ripple and sparks
+    const lift = Math.min(70, Math.abs(from.y - cy) * 0.35 + 30);
+    scene.tweens.add({ targets: top, x: tx, scale: 1.12, angle: 360, duration: 480, ease: 'Sine.easeOut' });
+    scene.tweens.add({ targets: top, y: { from: from.y, to: cy }, duration: 480, ease: 'Quad.easeIn' });
+    scene.tweens.add({ targets: top, scale: 1, delay: 480, duration: 160, ease: 'Back.Out' });
+    scene.time.delayedCall(470, () => {
+      if (!scene || state !== s) { return; }
+      const ring = scene.add.circle(tx, cy, cw * 0.55).setStrokeStyle(5, HEX[s.color] || 0xffffff).setDepth(24);
+      scene.tweens.add({ targets: ring, scale: 2.6, alpha: 0, duration: 520, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
+      for (let k = 0; k < 10; k++) {
+        const ang = k * Math.PI / 5;
+        const spark = scene.add.circle(tx, cy, 4, k % 2 ? 0xffffff : (HEX[s.color] || 0xffd23f)).setDepth(24);
+        scene.tweens.add({ targets: spark, x: tx + Math.cos(ang) * cw * 1.1, y: cy + Math.sin(ang) * cw * 1.1, alpha: 0, scale: 0.2, duration: 520, ease: 'Cubic.easeOut', onComplete: () => spark.destroy() });
+      }
+    });
     if (s.top.c === 'w' || s.top.v.startsWith('+')) {
       scene.cameras.main.shake(250, 0.01);
     }
@@ -900,22 +983,49 @@ function draw() {
     });
     announcements(s, previous).slice(0, 3).forEach(([text, color], slot) => burst(text, color, slot));
   }
+  if (!previous && !s.winner && s.log.length === 0) {
+    // opening deal: cards fly from the deck to every opponent
+    s.players.forEach((p, idx) => {
+      if (p.id === s.you || !spots[p.id]) {
+        return;
+      }
+      for (let k = 0; k < Math.min(p.n, 7); k++) {
+        const flying = card(cx - cw * 0.62, cy, cw * 0.7).setDepth(30);
+        scene.tweens.add({
+          targets: flying, x: spots[p.id].x, y: spots[p.id].y, scale: 0.35, angle: (k % 2 ? 1 : -1) * 25, alpha: 0.15,
+          delay: k * 120 + idx * 45, duration: 380, ease: 'Cubic.easeIn', onComplete: () => flying.destroy(),
+        });
+      }
+    });
+  }
   if (s.winner && !(previous && previous.winner)) {
     confetti();
+    scene.time.delayedCall(900, () => scene && state === s && confetti());
+    const w = s.players.find(p => p.id === s.winner);
+    burst(`${w.id === s.you ? 'YOU WIN' : w.name.toUpperCase() + ' WINS'}!`, '#ffd23f');
+    const at = spots[s.winner];
+    if (at) {
+      for (let k = 0; k < 3; k++) {
+        const ring = scene.add.circle(at.x, at.y, BASE).setStrokeStyle(5, T().accent).setDepth(35);
+        scene.tweens.add({ targets: ring, scale: 3.2, alpha: 0, delay: k * 280, duration: 900, repeat: 2, ease: 'Cubic.easeOut' });
+      }
+    }
   }
   label(cx, cy - cw * 0.78 - 18, `${NAMES[s.color]} ${s.dir > 0 ? '↻' : '↺'}`);
   label(cx, cy - cw * 0.78 - 38, s.dir > 0 ? 'Clockwise ↻' : 'Counter-clockwise ↺', '#9ff5d6');
   let hint = '';
-  if (s.turn === s.you) {
+  if (s.turn === s.you && s.roulette) {
+    hint = 'Color roulette: pick a color (tap the deck if the menu is gone)';
+  } else if (s.turn === s.you) {
     hint = s.mustPlay ? 'You can play the card you drew, or keep it and skip' : s.playable.length ? 'Your turn: play a card, or tap the deck to draw' : 'Nothing to play: tap the deck to draw a card';
   }
   if (s.pending) {
     hint = s.turn === s.you ? `Stack or take ${s.pending}` : `Stack: +${s.pending}`;
   }
-  label(cx, cy + cw * 0.78 + 18, hint, '#ffd23f');
+  label(cx, cy + cw * 0.78 + 18, hint, '#ffd23f').setWordWrapWidth(Math.max(120, rx * 1.15)).setOrigin(0.5, 0);
   if (s.turn === s.you && s.mustPlay && !s.winner) {
     // the drawn card is playable: play it, or keep it in the hand and end the turn
-    const bw = Math.min(220, W - 24), bh = 40, by = cy + cw * 0.78 + 58;
+    const bw = Math.min(220, W - 24), bh = 40, by = cy + cw * 0.78 + 70;
     const g = scene.add.graphics();
     g.fillStyle(0x000000, 0.35).fillRoundedRect(-bw / 2, -bh / 2 + 4, bw, bh, 12);
     g.fillStyle(T().accent).fillRoundedRect(-bw / 2, -bh / 2, bw, bh, 12).lineStyle(3, 0xffffff).strokeRoundedRect(-bw / 2, -bh / 2, bw, bh, 12);

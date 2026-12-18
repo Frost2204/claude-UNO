@@ -345,11 +345,11 @@ export class Game {
   }
 
   view(pid: string) {
-    const me = this.players.find(p => p.id === pid)!;
-    const mine = this.current === me && !this.winner;
+    const me = this.players.find(p => p.id === pid); // undefined for a spectator
+    const mine = !!me && this.current === me && !this.winner;
     return {
-      you: pid, hand: me.hand,
-      playable: mine && !this.roulette ? me.hand.filter(c => this.playable(c)).map(c => c.id) : [],
+      you: pid, spectator: !me, hand: me ? me.hand : [],
+      playable: mine && me && !this.roulette ? me.hand.filter(c => this.playable(c)).map(c => c.id) : [],
       players: this.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, wins: p.wins, bot: p.bot ?? null, uno: p.uno && p.hand.length <= 2, n: p.hand.length, out: p.out })),
       turn: this.current.id, dir: this.dir, top: this.top, under: this.pile.slice(-5, -1), color: this.color, pending: this.pending,
       vulnerable: this.vulnerable, roulette: this.roulette, mustPlay: this.must !== null, winner: this.winner, log: this.log,

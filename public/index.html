@@ -78,7 +78,7 @@ button.quiet{background:#fff;box-shadow:none}
 .row2{display:flex;gap:8px;width:min(320px,80vw)}
 .row2 select{flex:1;width:auto;min-width:0}
 #wins{position:fixed;top:46px;right:8px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
-#winspanel{position:fixed;top:84px;right:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px 14px;width:210px;box-shadow:0 6px 20px #0008;box-sizing:border-box}
+#winspanel{max-height:calc(100vh - 110px);overflow:auto;position:fixed;top:84px;right:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px 14px;width:210px;box-shadow:0 6px 20px #0008;box-sizing:border-box}
 #winspanel h3{margin:0 0 8px;text-align:center}
 .winrow{display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid #0001}
 .winrow img{width:28px;height:28px;border-radius:50%;flex:none}
@@ -100,10 +100,10 @@ button.quiet{background:#fff;box-shadow:none}
 <div id="menu" class="panel"><h1>NO MERCY</h1>
 <input id="name" maxlength="16" placeholder="Display name" aria-label="Display name">
 <p class="hint">Choose your icon</p><div id="avatars" class="avatars"></div>
-<select id="max" aria-label="Player limit"><option value="2">2 players</option><option value="3">3 players</option><option value="4" selected>4 players</option><option value="5">5 players</option><option value="6">6 players</option></select>
+<select id="max" aria-label="Player limit"><option value="2">2 players</option><option value="3">3 players</option><option value="4" selected>4 players</option><option value="5">5 players</option><option value="6">6 players</option><option value="7">7 players</option><option value="8">8 players</option><option value="9">9 players</option><option value="10">10 players</option></select>
 <button id="create">Create room</button><button id="random">Join random room</button>
 <h3 style="margin:8px 0 0">Play with bots</h3>
-<div class="row2"><select id="botn" aria-label="Number of bots"><option value="1">1 bot</option><option value="2">2 bots</option><option value="3" selected>3 bots</option><option value="4">4 bots</option><option value="5">5 bots</option></select>
+<div class="row2"><select id="botn" aria-label="Number of bots"><option value="1">1 bot</option><option value="2">2 bots</option><option value="3" selected>3 bots</option><option value="4">4 bots</option><option value="5">5 bots</option><option value="6">6 bots</option><option value="7">7 bots</option><option value="8">8 bots</option><option value="9">9 bots</option></select>
 <select id="botlvl" aria-label="Bot difficulty"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></div>
 <button id="solo">🤖 Play vs bots</button>
 <h3>Public rooms</h3><div id="rooms"></div></div>
