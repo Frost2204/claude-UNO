@@ -32,6 +32,10 @@ button.quiet{background:#fff;box-shadow:none}
 #toast:empty{display:none}
 #logbtn{position:fixed;top:84px;right:8px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
 #histbtn{position:fixed;top:46px;left:8px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
+#autobtn{position:fixed;top:84px;left:8px;z-index:21;width:auto;padding:10px 16px;font-size:15px;font-weight:800;letter-spacing:.02em;background:#e8e6f6;color:#2a2548;box-shadow:0 3px 0 #9a96bd}
+#autobtn.on{background:linear-gradient(#8cf0a8,#2fbf62);color:#05280f;box-shadow:0 3px 0 #1c7a3d;animation:autopulse 1.2s ease-in-out infinite}
+@keyframes autopulse{50%{box-shadow:0 3px 0 #1c7a3d,0 0 18px #2fbf62}}
+#autobtn[hidden]{display:none}
 #leavebtn{position:fixed;top:46px;left:112px;width:auto;padding:7px 10px;font-size:13px;z-index:21;background:linear-gradient(#ff9a9a,#ff5a5f);color:#2a0008}
 #leavebtn[hidden],#logbtn[hidden],#histbtn[hidden]{display:none}
 #logbtn.off{opacity:.65}
@@ -39,7 +43,7 @@ button.quiet{background:#fff;box-shadow:none}
 #logpanel[hidden]{display:none}
 #logpanel div{padding:3px 10px;opacity:.6;overflow-wrap:anywhere}
 #logpanel div:last-child{opacity:1;font-weight:700;color:var(--accent)}
-#histpanel{position:fixed;top:84px;left:8px;z-index:21;width:min(92vw,330px);max-height:calc(100vh - 100px);display:flex;flex-direction:column;background:#fff;color:#17143a;border-radius:12px;box-shadow:0 6px 20px #0008;overflow:hidden}
+#histpanel{position:fixed;top:134px;left:8px;z-index:21;width:min(92vw,330px);max-height:calc(100vh - 150px);display:flex;flex-direction:column;background:#fff;color:#17143a;border-radius:12px;box-shadow:0 6px 20px #0008;overflow:hidden}
 #histpanel[hidden]{display:none}
 #histpanel h3{margin:0;padding:10px 14px;font-size:15px;background:#f4f2ff;display:flex;justify-content:space-between}
 #histpanel .list{overflow:auto;padding:4px 0}
@@ -62,7 +66,7 @@ button.quiet{background:#fff;box-shadow:none}
 .seat img{width:34px;height:34px;border-radius:50%;flex:none}
 #snd{position:fixed;top:8px;left:8px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
 #theme{position:fixed;top:8px;left:56px;width:auto;padding:7px 10px;font-size:13px;z-index:21}
-#themepanel{position:fixed;top:84px;left:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px;width:236px;max-height:calc(100vh - 100px);overflow:auto;box-shadow:0 6px 20px #0008}
+#themepanel{position:fixed;top:134px;left:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px;width:236px;max-height:calc(100vh - 100px);overflow:auto;box-shadow:0 6px 20px #0008}
 #themepanel[hidden]{display:none}
 #themepanel h3{margin:0 0 4px;text-align:center;font-size:15px}
 #themepanel button.pal{display:flex;align-items:center;gap:10px;width:100%;padding:7px 9px;background:#f4f2ff;box-shadow:none;border:2px solid transparent;text-align:left;font-size:14px;color:#17143a}
@@ -89,7 +93,7 @@ button.quiet{background:#fff;box-shadow:none}
 #catch{width:auto;background:linear-gradient(#ffb347,#ff7b00);color:#220;box-shadow:0 3px 0 #8a4200;animation:pulse .5s ease-in-out infinite}
 @keyframes pulse{50%{transform:scale(1.12)}}
 #unobar[hidden],#uno[hidden],#catch[hidden],#wins[hidden],#winspanel[hidden]{display:none}
-#sndpanel{position:fixed;top:84px;left:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;width:210px;box-shadow:0 6px 20px #0008}
+#sndpanel{position:fixed;top:134px;left:8px;z-index:21;background:#fff;color:#17143a;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;width:210px;box-shadow:0 6px 20px #0008}
 #sndpanel[hidden]{display:none}
 #sndpanel label{font-weight:700;font-size:13px;display:flex;justify-content:space-between}
 #sndpanel input[type=range]{width:100%;padding:0;accent-color:#ffb703}
@@ -105,6 +109,7 @@ button.quiet{background:#fff;box-shadow:none}
 <h3 style="margin:8px 0 0">Play with bots</h3>
 <div class="row2"><select id="botn" aria-label="Number of bots"><option value="1">1 bot</option><option value="2">2 bots</option><option value="3" selected>3 bots</option><option value="4">4 bots</option><option value="5">5 bots</option><option value="6">6 bots</option><option value="7">7 bots</option><option value="8">8 bots</option><option value="9">9 bots</option></select>
 <select id="botlvl" aria-label="Bot difficulty"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></div>
+<select id="endmode" aria-label="When the game ends" style="width:min(320px,80vw)"><option value="first">Game ends when a player runs out of cards</option><option value="last">Play until one player is left</option></select>
 <button id="solo">🤖 Play vs bots</button>
 <h3>Public rooms</h3><div id="rooms"></div></div>
 <div id="lobby" class="panel" hidden></div>
@@ -117,7 +122,7 @@ button.quiet{background:#fff;box-shadow:none}
 <div id="unobar" hidden><button id="catch" hidden>Catch!</button><button id="uno" hidden>UNO!</button></div>
 <div id="sndpanel" hidden><label>Sound volume <span id="volnum">70</span></label><input id="vol" type="range" min="0" max="100" step="1" aria-label="Sound effects volume"><button id="mute" class="quiet">Mute</button></div>
 <div id="toast" role="status"></div>
-<button id="leavebtn" hidden aria-label="Leave the game">🚪 Leave</button><button id="histbtn" hidden aria-label="All moves so far">🕘 History</button><div id="histpanel" hidden></div>
+<button id="autobtn" hidden aria-label="Auto play for when you are away">🤖 AUTO PLAY: OFF</button><button id="leavebtn" hidden aria-label="Leave the game">🚪 Leave</button><button id="histbtn" hidden aria-label="All moves so far">🕘 History</button><div id="histpanel" hidden></div>
 <button id="logbtn" hidden aria-label="Show or hide the live log">📜 Log</button><div id="logpanel" hidden></div>
 <script src="/phaser.js"></script><script src="/socket.io/socket.io.js"></script><script src="/game.js"></script>
 </body></html>

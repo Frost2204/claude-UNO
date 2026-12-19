@@ -2,7 +2,8 @@ import { randomInt } from 'crypto';
 import { RULES } from './rules';
 
 export type Card = { id: number; c: string; v: string };
-export type Player = { id: string; name: string; avatar: number; wins: number; uno: boolean; hand: Card[]; out: boolean; bot?: string };
+export type Player = { id: string; name: string; avatar: number; wins: number; uno: boolean; hand: Card[]; out: boolean; bot?: string; place?: number };
+const ordinal = (n: number) => `${n}${[, 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;
 const COLORS = ['r', 'y', 'g', 'b'];
 const COLOR_NAME: Record<string, string> = { r: 'Red', y: 'Yellow', g: 'Green', b: 'Blue' };
 const VALUE_NAME: Record<string, string> = { skip: 'Skip', all: 'Skip All', rev: 'Reverse', disc: 'Discard All', w4r: 'Wild Reverse +4', w6: 'Wild +6', w10: 'Wild +10', roul: 'Color Roulette' };
@@ -33,8 +34,12 @@ export class Game {
   winner: string | null = null;
   log: string[] = [];
   vulnerable: string | null = null; // player with 1 card who has not called UNO, can be caught
+  last: boolean; // true: players who empty their hand finish with a place and the game goes on until one player is left
+  finishCount = 0;
+  elimOrder: string[] = [];
 
-  constructor(seats: { id: string; name: string; avatar: number; wins?: number; bot?: string }[]) {
+  constructor(seats: { id: string; name: string; avatar: number; wins?: number; bot?: string }[], opts: { last?: boolean } = {}) {
+    this.last = !!opts.last;
     let id = 0;
     const add = (c: string, v: string, n: number) => {
       for (let i = 0; i < n; i++) {
@@ -91,13 +96,45 @@ export class Game {
     }
   }
 
+  // The match is over when one player is left. In "last standing" mode the winner is whoever finished first.
+  private endIfDone() {
+    const alive = this.alive();
+    if (this.winner || alive.length > 1) {
+      return;
+    }
+    if (this.last) {
+      const first = this.players.find(p => p.place === 1);
+      this.winner = (first ?? alive[0] ?? this.players[0]).id;
+    } else if (alive.length === 1) {
+      this.winner = alive[0].id;
+    }
+  }
+
   private eliminate(p: Player, why: string) {
     p.out = true;
+    this.elimOrder.push(p.id);
     this.pile.unshift(...p.hand.splice(0));
     this.log.push(`${p.name} is out (${why})`);
-    if (this.alive().length === 1) {
-      this.winner = this.alive()[0].id;
+    this.endIfDone();
+  }
+
+  // Last standing mode: a player who plays their last card keeps a place and the others play on.
+  private finish(p: Player) {
+    p.out = true;
+    p.place = ++this.finishCount;
+    p.uno = false;
+    if (this.vulnerable === p.id) {
+      this.vulnerable = null;
     }
+    this.log.push(`${p.name} finished ${ordinal(p.place)}!`);
+    this.endIfDone();
+  }
+
+  ranking(): string[] {
+    const done = this.players.filter(p => p.place).sort((a, b) => a.place! - b.place!);
+    const left = this.players.filter(p => !p.out);
+    const gone = this.elimOrder.slice().reverse().map(id => this.players.find(p => p.id === id)!);
+    return [...done, ...left, ...gone].map(p => p.id);
   }
 
   private mercy() {
@@ -145,8 +182,14 @@ export class Game {
       this.log.push(`${me.name} discarded ${same.length} more`);
     }
     if (!me.hand.length) {
-      this.winner = me.id;
-      return;
+      if (!this.last) {
+        this.winner = me.id;
+        return;
+      }
+      this.finish(me);
+      if (this.winner) {
+        return;
+      }
     }
     let steps = 1;
     if (card.v === 'skip') {
@@ -167,7 +210,7 @@ export class Game {
       this.pending += value;
       this.minStack = value;
     }
-    if (card.v === 'w4r' && this.alive().length === 2) {
+    if (card.v === 'w4r' && this.alive().length === 2 && !me.out) {
       // with 2 players the reverse works like a skip: the other player takes the penalty and it is my turn again
       const foe = this.alive().find(p => p !== me)!;
       this.log.push(`${foe.name} draws ${this.pending}`);
@@ -350,9 +393,10 @@ export class Game {
     return {
       you: pid, spectator: !me, hand: me ? me.hand : [],
       playable: mine && me && !this.roulette ? me.hand.filter(c => this.playable(c)).map(c => c.id) : [],
-      players: this.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, wins: p.wins, bot: p.bot ?? null, uno: p.uno && p.hand.length <= 2, n: p.hand.length, out: p.out })),
+      players: this.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, wins: p.wins, bot: p.bot ?? null, uno: p.uno && p.hand.length <= 2, n: p.hand.length, out: p.out, place: p.place ?? null })),
       turn: this.current.id, dir: this.dir, top: this.top, under: this.pile.slice(-5, -1), color: this.color, pending: this.pending,
       vulnerable: this.vulnerable, roulette: this.roulette, mustPlay: this.must !== null, winner: this.winner, log: this.log,
+      endMode: this.last ? 'last' : 'first', ranking: this.winner && this.last ? this.ranking() : null,
     };
   }
 }

@@ -54,3 +54,9 @@ A disconnected player has 60 seconds to return (refresh in the same tab). A conn
 ## Up to 10 players, roulette picker
 - Rooms hold 2-10 players (`maxPlayers` in `src/rules.ts`). Solo mode allows up to 9 bots. With many players the circles shrink to fit the table, names are shortened, and on very small screens only a short name is shown inside the circle.
 - The Color Roulette picker stays on screen until the server answers, is not rebuilt by background updates, comes back after an error, and the deck can be tapped to reopen it. A drawing error can no longer hide it.
+
+## Game end mode, auto play, call out UNO
+- **Game end** (host chooses in the waiting room, or in the menu for bot games, before the match starts): "Ends when the first player runs out of cards" (classic) or "Play until ONE player is left". In the second mode a player who plays their last card finishes with a place (#1, #2, ...) and the others play on. The match ends when one player is left, the first to finish is the winner, and a final ranking is shown.
+- **AUTO PLAY** (big button at the top left during a match): while it is ON the server plays random legal cards for you (for when you are away). It stops when you tap it again. Manual moves are refused while it is on.
+- **Call out UNO:** a player who is down to one card without having pressed UNO gets a red "CALL OUT UNO" button on their profile circle. Anyone can tap it before the next player moves: that player draws 2 cards.
+- Fuzz test: `node test/fuzz.mjs` plays 1500 random games (2-10 players, both end modes). Feature test: `node test/features.mjs` (server running).

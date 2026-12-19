@@ -7,9 +7,9 @@ import { Game } from './engine';
 import { Level, LEVELS, chooseMove, thinkTime, catchTime, UNO_CHANCE, CATCH_CHANCE } from './bot';
 import { RULES } from './rules';
 
-type Seat = { id: string; token: string; name: string; avatar: number; wins: number; rematch: boolean; ready: boolean; sid: string | null; timer?: NodeJS.Timeout; bot?: Level; sub?: Level };
+type Seat = { id: string; token: string; name: string; avatar: number; wins: number; rematch: boolean; ready: boolean; sid: string | null; timer?: NodeJS.Timeout; bot?: Level; sub?: Level; auto?: boolean };
 type Watcher = { id: string; token: string; name: string; sid: string | null; timer?: NodeJS.Timeout };
-type Room = { id: string; max: number; seats: Seat[]; game?: Game; counted?: boolean; solo?: boolean; takeover: boolean; watchers: Watcher[]; botTimer?: NodeJS.Timeout; catchKey?: string };
+type Room = { id: string; max: number; seats: Seat[]; game?: Game; counted?: boolean; solo?: boolean; takeover: boolean; endMode: 'first' | 'last'; watchers: Watcher[]; botTimer?: NodeJS.Timeout; catchKey?: string };
 
 const PORT = Number(process.env.PORT || 3000);
 const GRACE = Number(process.env.RECONNECT_SECONDS || 60) * 1000;
@@ -31,7 +31,16 @@ const cleanAvatar = (v: unknown) => {
   return n >= 0 && n < AVATARS ? n : 0;
 };
 const lobbyUpdate = () => io.emit('rooms', list());
-const lvl = (s: Seat): Level | undefined => s.bot ?? s.sub; // a bot seat, or a human seat a bot is covering
+// a bot seat, a human seat on auto play (random cards), or a human seat a bot is covering
+const lvl = (s: Seat): Level | undefined => s.bot ?? (s.auto ? 'easy' : s.sub);
+const newGame = (room: Room) => new Game(room.seats, { last: room.endMode === 'last' });
+// what the table shows next to a player: bot icon for bots, auto play and takeover
+function flagBot(room: Room, seat: Seat) {
+  const p = room.game?.players.find(x => x.id === seat.id);
+  if (p) {
+    p.bot = seat.bot ?? (seat.auto ? 'auto' : seat.sub);
+  }
+}
 const cleanLevel = (v: unknown): Level => (LEVELS.includes(v as Level) ? (v as Level) : 'medium');
 const BOT_NAMES = ['Pixel', 'Turbo', 'Nova', 'Bolt', 'Echo', 'Mochi', 'Zippy', 'Blip', 'Juno', 'Rex', 'Pip', 'Waffles'];
 
@@ -141,7 +150,7 @@ function takeOver(room: Room, seat: Seat) {
     return;
   }
   seat.sub = 'medium';
-  p.bot = 'medium';
+  flagBot(room, seat);
   g.log.push(`${seat.name} disconnected, a bot is playing for them`);
   sync(room);
 }
@@ -184,7 +193,7 @@ function sync(room: Room) {
     } else {
       io.to(s.sid).emit('lobby', {
         you: s.id, max: room.max, room: room.id, host: humanHost(room)?.id,
-        players: room.seats.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, ready: p.ready, bot: p.bot ?? null })), takeover: room.takeover,
+        players: room.seats.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, ready: p.ready, bot: p.bot ?? null })), takeover: room.takeover, endMode: room.endMode,
       });
     }
   }
@@ -212,9 +221,10 @@ function maybeRematch(room: Room) {
     s.rematch = !!s.bot;
     s.ready = !!s.bot;
     s.sub = undefined;
+    s.auto = false;
   });
   room.catchKey = undefined;
-  room.game = new Game(room.seats);
+  room.game = newGame(room);
   room.counted = false;
   lobbyUpdate();
 }
@@ -222,7 +232,7 @@ function maybeRematch(room: Room) {
 function maybeStart(room: Room) {
   const enough = room.seats.length >= RULES.minPlayers;
   if (!room.game && enough && (room.seats.length === room.max || room.seats.every(s => s.ready))) {
-    room.game = new Game(room.seats);
+    room.game = newGame(room);
     lobbyUpdate();
   }
 }
@@ -331,7 +341,7 @@ io.on('connection', (socket: Socket) => {
       throw new Error('Server is full');
     }
     const n = Math.min(RULES.maxPlayers, Math.max(RULES.minPlayers, Math.floor(Number(max)) || 4));
-    return { id: randomUUID().slice(0, 8), max: n, seats: [], watchers: [], takeover: true };
+    return { id: randomUUID().slice(0, 8), max: n, seats: [], watchers: [], takeover: true, endMode: 'first' };
   };
 
   on('create', d => join(fresh(d.max), d.name, d.avatar));
@@ -344,6 +354,30 @@ io.on('connection', (socket: Socket) => {
     }
   });
   on('watch', d => watch(rooms.get(String(d.room)), d.name));
+  on('endmode', d => {
+    if (!active() || room!.game) {
+      return;
+    }
+    if (humanHost(room!) !== seat) {
+      throw new Error('Only the host can change this');
+    }
+    room!.endMode = d.mode === 'last' ? 'last' : 'first';
+    sync(room!);
+  });
+  // AFK helper: while it is on, a bot plays random legal cards for this player
+  on('auto', d => {
+    if (!active() || !room!.game || room!.game.winner) {
+      return;
+    }
+    const on = !!d.on;
+    if (!!seat!.auto === on) {
+      return;
+    }
+    seat!.auto = on;
+    flagBot(room!, seat!);
+    room!.game.log.push(`${seat!.name} turned auto play ${on ? 'on' : 'off'}`);
+    sync(room!);
+  });
   on('takeover', d => {
     if (!active() || room!.game) {
       return;
@@ -364,11 +398,12 @@ io.on('connection', (socket: Socket) => {
     const r = fresh(bots + 1);
     r.solo = true;
     r.takeover = false;
+    r.endMode = d.mode === 'last' ? 'last' : 'first';
     join(r, d.name, d.avatar);
     for (let i = 0; i < bots; i++) {
       addBot(r, level);
     }
-    r.game = new Game(r.seats);
+    r.game = newGame(r);
     sync(r);
   });
   on('addbot', d => {
@@ -404,11 +439,8 @@ io.on('connection', (socket: Socket) => {
         if (s.sub) {
           // the player is back: they take their seat from the bot
           s.sub = undefined;
-          const p = r.game?.players.find(x => x.id === s.id);
-          if (p) {
-            p.bot = undefined;
-            r.game!.log.push(`${s.name} is back and took the seat`);
-          }
+          flagBot(r, s);
+          r.game?.log.push(`${s.name} is back and took the seat`);
         }
         sync(r);
         return;
@@ -431,6 +463,9 @@ io.on('connection', (socket: Socket) => {
       throw new Error('No active match');
     }
     const g = room!.game!;
+    if (seat!.auto && event !== 'uno' && event !== 'catch') {
+      throw new Error('Auto play is on. Turn it off to play yourself');
+    }
     const before = g.sizes();
     fn(g, seat!.id, d);
     if (track) {
@@ -470,7 +505,7 @@ io.on('connection', (socket: Socket) => {
     if (room!.seats.length < RULES.minPlayers) {
       throw new Error('You need at least 2 players');
     }
-    room!.game = new Game(room!.seats);
+    room!.game = newGame(room!);
     lobbyUpdate();
     sync(room!);
   });

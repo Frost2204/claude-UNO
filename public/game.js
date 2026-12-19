@@ -268,10 +268,12 @@ function toMenu() {
 
 $('botn').value = store.get('botn', '3');
 $('botlvl').value = store.get('botlvl', 'medium');
+$('endmode').value = store.get('endmode', 'first');
 $('solo').onclick = () => {
   store.set('botn', $('botn').value);
   store.set('botlvl', $('botlvl').value);
-  socket.emit('solo', { ...me(), bots: Number($('botn').value), level: $('botlvl').value });
+  store.set('endmode', $('endmode').value);
+  socket.emit('solo', { ...me(), bots: Number($('botn').value), level: $('botlvl').value, mode: $('endmode').value });
 };
 for (const id of ['create', 'random']) {
   $(id).onclick = () => socket.emit(id, { ...me(), max: $('max').value });
@@ -341,6 +343,14 @@ socket.on('lobby', l => {
       button(row, '✕', () => socket.emit('removebot', { id: p.id })).className = 'mini';
     }
   }
+  const modeText = l.endMode === 'last' ? 'Play until ONE player is left' : 'Ends when the first player runs out of cards';
+  if (l.you === l.host) {
+    const em = button(sheet, `🏁 Game end: ${modeText}`, () => socket.emit('endmode', { mode: l.endMode === 'last' ? 'first' : 'last' }));
+    em.className = 'quiet';
+    em.style.marginBottom = '6px';
+  } else {
+    add(sheet, 'p', `Game end: ${modeText} (host decides)`).style.fontSize = '13px';
+  }
   if (l.you === l.host) {
     // chosen before the match starts, locked once it begins
     const t = button(sheet, `🤖 Bot covers a player who disconnects: ${l.takeover ? 'ON' : 'OFF'}`, () => socket.emit('takeover', { on: !l.takeover }));
@@ -388,6 +398,7 @@ socket.on('lobby', l => {
 socket.on('state', s => {
   release();
   const rouletteShown = !$('modal').hidden && $('modal').dataset.kind === 'roulette'; // picker already on screen
+  const choiceShown = !$('modal').hidden && ['pick', 'swap'].includes($('modal').dataset.kind) ? $('modal').dataset.card : null;
   show(null);
   $('edit').hidden = !!s.spectator;
   if (!s.spectator) {
@@ -410,14 +421,20 @@ socket.on('state', s => {
     openRoulette(rouletteShown);
     return;
   }
+  if (choiceShown !== null && !s.winner && s.turn === s.you && !s.roulette && s.playable.includes(Number(choiceShown))) {
+    $('modal').hidden = false; // a color/swap choice is still valid: a background update must not close it
+    return;
+  }
   if (s.winner && s.spectator) {
     const w = s.players.find(p => p.id === s.winner);
-    ask(`${w.name} wins!\n\nWaiting for the next match...`, [['Stop watching', leaveRoom]]);
+    const board = s.ranking ? '\n\n' + s.ranking.map((id, i) => `${['🥇', '🥈', '🥉'][i] || `${i + 1}.`} ${s.players.find(p => p.id === id).name}`).join('\n') : '';
+    ask(`${w.name} wins!${board}\n\nWaiting for the next match...`, [['Stop watching', leaveRoom]]);
   } else if (s.winner) {
     const w = s.players.find(p => p.id === s.winner);
     const over = s.over || { present: [], votes: [] };
     const voted = over.votes.includes(s.you);
-    const title = `${w.id === s.you ? 'You win!' : `${w.name} wins`}\n\nPlay again: ${over.votes.length}/${over.present.length}`;
+    const board = s.ranking ? '\n\n' + s.ranking.map((id, i) => `${['🥇', '🥈', '🥉'][i] || `${i + 1}.`} ${s.players.find(p => p.id === id).name}${id === s.you ? ' (you)' : ''}`).join('\n') : '';
+    const title = `${w.id === s.you ? 'You win!' : `${w.name} wins`}${board}\n\nPlay again: ${over.votes.length}/${over.present.length}`;
     const [again] = ask(title, [
       [voted ? 'Waiting for others (tap to cancel)' : 'Play again', () => socket.emit('rematch'), true],
       ['Leave room', leaveRoom],
@@ -432,9 +449,10 @@ socket.on('state', s => {
 
 // ---------- UNO / catch buttons and the wins panel ----------
 $('uno').onclick = () => socket.emit('uno');
-$('catch').onclick = () => socket.emit('catch');
+$('autobtn').onclick = () => socket.emit('auto', { on: !(state && state.players.find(p => p.id === state.you)?.bot === 'auto') });
 $('wins').onclick = () => $('winspanel').hidden = !$('winspanel').hidden;
 function hideHud() {
+  $('autobtn').hidden = true;
   $('leavebtn').hidden = true;
   $('histpanel').hidden = true;
   $('logpanel').hidden = true;
@@ -451,11 +469,14 @@ function updateHud(s) {
   const target = alive && s.vulnerable && s.vulnerable !== s.you ? s.players.find(p => p.id === s.vulnerable) : null;
   $('uno').hidden = !(alive && s.hand.length <= 2 && !mine.uno);
   $('uno').classList.toggle('urgent', s.vulnerable === s.you);
-  $('catch').hidden = !target;
-  if (target) {
-    $('catch').textContent = `Catch ${target.name.slice(0, 10)}!`;
-  }
-  $('unobar').hidden = $('uno').hidden && $('catch').hidden;
+  $('catch').hidden = true; // calling someone out now happens with the red button on their profile circle
+  $('unobar').hidden = $('uno').hidden;
+  // big AUTO PLAY button for AFK players
+  const ab = $('autobtn');
+  ab.hidden = !!s.spectator || !!s.winner || !mine || mine.out;
+  const autoOn = !!mine && mine.bot === 'auto';
+  ab.classList.toggle('on', autoOn);
+  ab.textContent = autoOn ? '🤖 AUTO PLAY: ON (tap to stop)' : '🤖 AUTO PLAY: OFF';
   renderLog(s);
   // big "whose turn" bar at the top
   const tb = $('turnbar');
@@ -629,9 +650,13 @@ function play(card) {
   const send = extra => sendAction('play', { card: card.id, ...extra });
   if (card.c === 'w' && card.v !== 'roul') {
     pickColor('Pick a color', color => send({ color }));
+    $('modal').dataset.kind = 'pick';
+    $('modal').dataset.card = String(card.id);
   } else if (card.v === '7' && state.hand.length > 1) {
     const others = state.players.filter(p => p.id !== state.you && !p.out);
     ask('Swap hands with', [...others.map(p => [`${p.name} (${p.n} cards)`, () => send({ target: p.id })]), ['Cancel', () => {}]]);
+    $('modal').dataset.kind = 'swap';
+    $('modal').dataset.card = String(card.id);
   } else {
     send({});
   }
@@ -747,7 +772,7 @@ function label(x, y, text, color = '#fff') {
 // Big word that pops up in the middle of the table (SKIP!, +6!, UNO! ...).
 function burst(text, color = '#ffd23f', slot = 0) {
   const { width: W, height: H } = scene.scale;
-  const size = Math.round(Math.min(72, W / 7));
+  const size = Math.round(Math.max(28, Math.min(72, W / 7) * Math.min(1, 11 / text.length))); // long text shrinks to fit
   const t = scene.add.text(W / 2, H * 0.4 + slot * size * 1.05, text, {
     fontFamily: 'Impact, sans-serif', fontSize: size + 'px', color, stroke: '#000', strokeThickness: 8, align: 'center', resolution: 2,
   }).setOrigin(0.5).setDepth(50).setScale(0.2).setAngle(-8 + slot * 6);
@@ -767,6 +792,12 @@ function confetti() {
 }
 function announcements(s, prev) {
   const out = [];
+  s.players.forEach(p => {
+    const before = prev.players.find(q => q.id === p.id);
+    if (p.place && before && !before.place) {
+      out.push([`${p.id === s.you ? 'YOU ARE' : p.name.toUpperCase().slice(0, 8) + ' IS'} #${p.place}!`, '#7CFFB2']);
+    }
+  });
   if (prev.top.id !== s.top.id) {
     const v = s.top.v;
     const value = { '+2': 2, '+4': 4, w4r: 4, w6: 6, w10: 10 }[v];
@@ -892,8 +923,8 @@ function draw() {
     }
     // card count badge on the corner of the icon
     const bx = x + R * 0.78, by = y + R * 0.78, br = Math.max(9, R * 0.38);
-    const badge = scene.add.circle(bx, by, br, p.out ? 0x555555 : th.node).setStrokeStyle(3, turn ? th.accent : th.rim);
-    const num = label(bx, by, p.out ? '✕' : String(p.n), p.out ? '#fff' : th.nodeText).setFontSize(Math.round(br * 1.25)).setStroke('#000', 0);
+    const badge = scene.add.circle(bx, by, br, p.place ? 0x1f8a4c : p.out ? 0x555555 : th.node).setStrokeStyle(3, turn ? th.accent : th.rim);
+    const num = label(bx, by, p.place ? `#${p.place}` : p.out ? '✕' : String(p.n), p.place || p.out ? '#fff' : th.nodeText).setFontSize(Math.round(br * (p.place ? 0.95 : 1.25))).setStroke('#000', 0);
     const before = previous && previous.players.find(q => q.id === p.id);
     if (before && before.n !== p.n) {
       // the card count pops when it changes
@@ -905,6 +936,17 @@ function draw() {
     if (p.uno && !p.out) {
       const tag = label(x - R * 0.8, y - R * 0.8, 'UNO!', '#ff5a5f').setFontSize(Math.max(10, Math.round(R * 0.36))).setAngle(-12);
       scene.tweens.add({ targets: tag, scale: 1.2, duration: 450, yoyo: true, repeat: -1 });
+    }
+    if (s.vulnerable === p.id && !s.winner && !s.spectator && p.id !== s.you) {
+      // this player has one card and did not say UNO: anyone can call them out for a +2 penalty
+      const bw = crowded ? 92 : 120, bh = crowded ? 24 : 30, by2 = y + R + (crowded ? 40 : 50);
+      const gfx = scene.add.graphics();
+      gfx.fillStyle(0xe5252f).fillRoundedRect(-bw / 2, -bh / 2, bw, bh, 10).lineStyle(2, 0xffffff).strokeRoundedRect(-bw / 2, -bh / 2, bw, bh, 10);
+      const t = scene.add.text(0, 0, '🚨 CALL OUT UNO', { fontFamily: 'system-ui, sans-serif', fontSize: (crowded ? 10 : 12) + 'px', fontStyle: 'bold', color: '#fff', resolution: 2 }).setOrigin(0.5);
+      const cxo = Math.min(W - bw / 2 - 4, Math.max(bw / 2 + 4, x)); // keep it on screen
+      const callOut = scene.add.container(cxo, by2, [gfx, t]).setSize(bw, bh).setDepth(12);
+      callOut.setInteractive({ useHandCursor: true }).on('pointerdown', pointer => mainButton(pointer) && socket.emit('catch'));
+      scene.tweens.add({ targets: callOut, alpha: 0.55, duration: 450, yoyo: true, repeat: -1 });
     }
     // name plate: gold for the active player
     const cut = crowded ? 7 : 10;
@@ -1018,6 +1060,10 @@ function draw() {
     hint = 'Color roulette: pick a color (tap the deck if the menu is gone)';
   } else if (s.turn === s.you) {
     hint = s.mustPlay ? 'You can play the card you drew, or keep it and skip' : s.playable.length ? 'Your turn: play a card, or tap the deck to draw' : 'Nothing to play: tap the deck to draw a card';
+  }
+  const meP = s.players.find(p => p.id === s.you);
+  if (meP && meP.place && !s.winner) {
+    hint = `You finished #${meP.place}! Watching the others play on...`;
   }
   if (s.pending) {
     hint = s.turn === s.you ? `Stack or take ${s.pending}` : `Stack: +${s.pending}`;
