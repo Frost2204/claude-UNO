@@ -59,11 +59,14 @@ function addBot(room: Room, level: Level) {
 
 // ---------- bots ----------
 function botAct(room: Room, seat: Seat, game: Game) {
-  if (room.game !== game || game.winner || game.current.id !== seat.id) {
+  if (room.game !== game || game.winner || game.current.id !== seat.id)
+  {
+    botTick(room); // this timer is old: start one for whoever has the turn now
     return;
   }
   const level = lvl(seat);
-  if (!level) {
+  if (!level)
+  {
     return; // the player came back
   }
   const move = chooseMove(game, seat.id, level);
@@ -182,6 +185,14 @@ function sync(room: Room) {
       clearTimeout(x.timer);
     }
     room.seats = room.seats.filter(x => x.token);
+    for (const x of room.seats)
+    {
+      if (!x.sid && !x.bot)
+      {
+        clearTimeout(x.timer);
+        x.timer = setTimeout(() => leave(room, x), GRACE);
+      }
+    }
     lobbyUpdate();
   }
   for (const s of room.seats) {

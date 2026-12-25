@@ -231,7 +231,23 @@ $('logbtn').onclick = () => {
   store.set('log', logOn ? '1' : '0');
   renderLog(state);
 };
-$('leavebtn').onclick = () => state && state.spectator ? leaveRoom() : ask('Leave this game?\nYou will be out of the match.', [['Leave game', leaveRoom], ['Stay', () => {}]]);
+$('leavebtn').onclick = () =>
+{
+  if (state && state.spectator)
+  {
+    leaveRoom();
+    return;
+  }
+  ask('Leave this game?\nYou will be out of the match.', [['Leave game', leaveRoom], ['Stay', () =>
+  {
+    $('modal').dataset.kind = '';
+    if (state && !state.winner && state.roulette && state.turn === state.you)
+    {
+      openRoulette(false);
+    }
+  }]]);
+  $('modal').dataset.kind = 'leave';
+};
 $('histbtn').onclick = () => {
   const open = $('histpanel').hidden;
   $('sndpanel').hidden = true;
@@ -408,6 +424,7 @@ socket.on('state', s => {
   state = s;
   const m = $('modal');
   const needRoulette = !s.winner && !s.spectator && s.roulette && s.turn === s.you;
+  const leaveShown = !m.hidden && m.dataset.kind === 'leave';
   m.hidden = true;
   try {
     reactSounds(old, s);
@@ -416,6 +433,11 @@ socket.on('state', s => {
     draw();
   } catch (e) {
     console.error(e); // a drawing problem must never hide the color picker
+  }
+  if (leaveShown && !s.winner)
+  {
+    m.hidden = false;
+    return;
   }
   if (needRoulette) {
     openRoulette(rouletteShown);
@@ -1066,7 +1088,11 @@ function draw() {
     hint = `You finished #${meP.place}! Watching the others play on...`;
   }
   if (s.pending) {
-    hint = s.turn === s.you ? `Stack or take ${s.pending}` : `Stack: +${s.pending}`;
+    hint = `Stack: +${s.pending}`;
+    if (s.turn === s.you)
+    {
+      hint = s.playable.length ? `Stack a +${s.minStack} or higher, or take ${s.pending}` : `No +${s.minStack} or higher: tap the deck to take ${s.pending}`;
+    }
   }
   label(cx, cy + cw * 0.78 + 18, hint, '#ffd23f').setWordWrapWidth(Math.max(120, rx * 1.15)).setOrigin(0.5, 0);
   if (s.turn === s.you && s.mustPlay && !s.winner) {
@@ -1108,6 +1134,8 @@ function draw() {
 
 new Phaser.Game({
   type: Phaser.AUTO, parent: 'game', backgroundColor: '#1a1647',
+  // Phaser listens to the whole window by default, so a tap on a color button also hit the deck behind it
+  input: { windowEvents: false },
   scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
   scene: { create() {
     scene = this;

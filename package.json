@@ -8,7 +8,8 @@
   "test": "node test/bots.mjs",
   "test:rematch": "node test/rematch.mjs",
   "test:rules": "node test/rules.mjs",
-  "test:solo": "node test/solo.mjs"
+  "test:solo": "node test/solo.mjs",
+  "test:stack": "node test/stack.mjs"
  },
  "dependencies": {
   "express": "^4.21.0",

@@ -30,7 +30,8 @@ for (let i = 0; i < 1500; i++) {
         const alive = g.players.filter(p => !p.out).length;
         g.play(me.id, m.card, m.color, m.target);
         if (wasW4r && alive === 2 && !me.out && !g.winner) {
-          assert.strictEqual(g.current.id, me.id, '2 players: reverse +4 gives the turn back');
+          assert.notStrictEqual(g.current.id, me.id, '2 players: the other player gets a chance to stack');
+          assert(g.pending >= 4, 'the penalty waits for the other player');
           stats.w4r2p++;
         }
       } else if (m.t === 'roulette') g.chooseRoulette(me.id, m.color);
